@@ -1,11 +1,12 @@
 // ==UserScript==
 // @name         YouTube Priority Caption Selector
 // @namespace    https://github.com/andris155/YouTubePriorityCaptionSelector
-// @version      1.1.6
+// @version      1.1.7
 // @description  Automatically selects YouTube captions based on your custom language priority list (manual & auto-generated), with intelligent auto-translate fallback and zero player flickering.
 // @author       andris155
 // @license      MIT
 // @icon         https://www.google.com/s2/favicons?sz=64&domain=youtube.com
+// @homepage     https://github.com/andris155/YouTubePriorityCaptionSelector
 // @homepageURL  https://github.com/andris155/YouTubePriorityCaptionSelector
 // @supportURL   https://github.com/andris155/YouTubePriorityCaptionSelector/issues
 // @updateURL    https://github.com/andris155/YouTubePriorityCaptionSelector/releases/latest/download/YouTube.Priority.Caption.Selector.user.js
@@ -201,7 +202,7 @@
             const existing = doc.getElementById('yt-caption-settings-modal');
             if (existing) existing.remove();
 
-            let draft = JSON.parse(JSON.stringify(CONFIG));
+            const draft = JSON.parse(JSON.stringify(CONFIG));
             let isDark = isYouTubeDarkMode();
 
             const getTheme = (dark) => ({
@@ -653,7 +654,7 @@
             overlay.onclick = (e) => { if (e.target === overlay) close(); };
 
             saveBtn.onclick = () => {
-                draft.PRIORITY = draft.PRIORITY.filter(p => p.lang && p.lang.trim());
+                draft.PRIORITY = draft.PRIORITY.filter(p => p.lang?.trim());
                 saveConfig(draft);
                 close();
                 win.location.reload();
@@ -671,7 +672,7 @@
             };
         } catch (e) {
             console.error('[YT-Caption-Selector] Failed to open config menu:', e);
-            alert('Error opening settings menu: ' + e.message);
+            alert(`Error opening settings menu: ${e?.message ?? e}`);
         }
     }
 
@@ -874,7 +875,7 @@
     }
 
     function findMatchingTrack(tracks, rule) {
-        if (!rule || !rule.lang) return null;
+        if (!rule?.lang) return null;
 
         const langMatches = tracks.filter(t => matchesLanguage(t, rule.lang));
         if (!langMatches.length) return null;
@@ -1049,7 +1050,7 @@
 
         const response = getFreshPlayerResponse(player, currentVideoId);
         if (!response) return false;
-        if (response.captions && response.captions.playerCaptionsTracklistRenderer) {
+        if (response.captions?.playerCaptionsTracklistRenderer) {
             const tracks = response.captions.playerCaptionsTracklistRenderer.captionTracks;
             return !Array.isArray(tracks) || tracks.length === 0;
         }
@@ -1482,20 +1483,20 @@
         const videoId = player?.getVideoData?.()?.video_id || targetId;
         if (!videoId) return;
 
-        if (e.target.closest?.('.ytp-subtitles-button, button[aria-keyshortcuts="c"]')) {
+        if (e.target?.closest?.('.ytp-subtitles-button, button[aria-keyshortcuts="c"]')) {
             smartMuteTurnedCaptionsOn = false;
             markManualOverride(videoId);
             return;
         }
 
         // Exclude volume controls, playback toggles, and non-caption player chrome from snapshot checks
-        if (e.target.closest?.('.ytp-mute-button, .ytp-volume-panel, .ytp-volume-slider, .ytp-volume-control, .ytp-play-button, .ytp-progress-bar, .ytp-fullscreen-button, .ytp-size-button, .ytp-miniplayer-button, .ytp-next-button, .ytp-prev-button') ||
-            e.target.tagName === 'VIDEO') {
+        if (e.target?.closest?.('.ytp-mute-button, .ytp-volume-panel, .ytp-volume-slider, .ytp-volume-control, .ytp-play-button, .ytp-progress-bar, .ytp-fullscreen-button, .ytp-size-button, .ytp-miniplayer-button, .ytp-next-button, .ytp-prev-button') ||
+            e.target?.tagName === 'VIDEO') {
             return;
         }
 
         // Class-independent settings check: any trusted click inside the player that alters caption or audio state
-        if (player && player.contains?.(e.target)) {
+        if (player?.contains?.(e.target)) {
             const prevState = getCaptionStateSnapshot(player);
             const prevAudio = player?.getAudioTrack?.()?.id || player?.getAudioTrack?.()?.languageCode || '';
             setTimeout(() => {
@@ -1664,7 +1665,7 @@
 
     // React to browser Back/Forward Cache (bfcache) restorations
     const handlePageShow = (e) => {
-        if (e && e.persisted) {
+        if (e?.persisted) {
             log('Page restored from back/forward cache (bfcache). Re-checking captions.');
             onNavigation();
         }
