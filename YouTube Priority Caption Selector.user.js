@@ -665,22 +665,27 @@
             // SECTION 5: IMPORT & EXPORT
             const backupSec = createSection(
                 '⇅ Import & Export Settings',
-                'Back up your settings to a JSON file or restore them from a previous export.'
+                'Back up your settings to a JSON file, restore from a previous export, or reset to defaults.'
             );
 
-            const backupRow = createEl('div', 'display:flex;gap:10px;flex-wrap:wrap;');
+            const backupRow = createEl('div', 'display:flex;align-items:center;gap:10px;flex-wrap:wrap;');
 
-            const importBtn = createEl('button', 'padding:8px 16px;border-radius:6px;font-size:13px;font-weight:500;cursor:pointer;display:inline-flex;align-items:center;gap:6px;', '↓ Import');
+            const importBtn = createEl('button', 'padding:8px 16px;border-radius:6px;font-size:13px;font-weight:500;cursor:pointer;', 'Import');
             importBtn.style.background = t.btnSecBg;
             importBtn.style.color = t.btnSecText;
             importBtn.style.border = `1px solid ${t.border}`;
             importBtn.title = 'Import settings from a JSON file';
 
-            const exportBtn = createEl('button', 'padding:8px 16px;border-radius:6px;font-size:13px;font-weight:500;cursor:pointer;display:inline-flex;align-items:center;gap:6px;', '↑ Export');
+            const exportBtn = createEl('button', 'padding:8px 16px;border-radius:6px;font-size:13px;font-weight:500;cursor:pointer;', 'Export');
             exportBtn.style.background = t.btnSecBg;
             exportBtn.style.color = t.btnSecText;
             exportBtn.style.border = `1px solid ${t.border}`;
             exportBtn.title = 'Export current settings to a JSON file';
+
+            const resetBtn = createEl('button', 'padding:8px 16px;border-radius:6px;font-size:13px;font-weight:500;cursor:pointer;margin-left:auto;', 'Reset Defaults');
+            resetBtn.style.background = t.btnSecBg;
+            resetBtn.style.color = t.btnDangerText;
+            resetBtn.style.border = `1px solid ${t.border}`;
 
             const importInput = createEl('input', 'display:none;');
             importInput.type = 'file';
@@ -688,6 +693,7 @@
 
             backupRow.appendChild(importBtn);
             backupRow.appendChild(exportBtn);
+            backupRow.appendChild(resetBtn);
             backupRow.appendChild(importInput);
             backupSec.appendChild(backupRow);
             body.appendChild(backupSec);
@@ -720,14 +726,9 @@
             };
 
             // 3. Footer with Action Buttons
-            const footer = createEl('div', 'padding:14px 22px;display:flex;justify-content:space-between;align-items:center;flex-shrink:0;');
+            const footer = createEl('div', 'padding:14px 22px;display:flex;justify-content:flex-end;align-items:center;flex-shrink:0;');
             footer.style.background = t.bgCard;
             footer.style.borderTop = `1px solid ${t.borderSubtle}`;
-
-            const resetBtn = createEl('button', 'padding:8px 16px;border-radius:6px;font-size:13px;font-weight:500;cursor:pointer;', 'Reset Defaults');
-            resetBtn.style.background = t.btnSecBg;
-            resetBtn.style.color = t.btnDangerText;
-            resetBtn.style.border = `1px solid ${t.border}`;
 
             const rightBtns = createEl('div', 'display:flex;gap:10px;');
             const cancelBtn = createEl('button', 'padding:8px 18px;border-radius:6px;font-size:13px;font-weight:500;cursor:pointer;', 'Cancel');
@@ -742,7 +743,6 @@
             rightBtns.appendChild(cancelBtn);
             rightBtns.appendChild(saveBtn);
 
-            footer.appendChild(resetBtn);
             footer.appendChild(rightBtns);
 
             modal.appendChild(header);
