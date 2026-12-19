@@ -664,8 +664,8 @@
 
             // SECTION 5: IMPORT & EXPORT
             const backupSec = createSection(
-                '⇅ Import & Export Settings',
-                'Back up your settings to a JSON file, restore from a previous export, or reset to defaults.'
+                '💾 Import & Export Settings',
+                'Back up your settings to a JSON file or restore them from a previous export.'
             );
 
             const backupRow = createEl('div', 'display:flex;align-items:center;gap:10px;flex-wrap:wrap;');
@@ -682,21 +682,32 @@
             exportBtn.style.border = `1px solid ${t.border}`;
             exportBtn.title = 'Export current settings to a JSON file';
 
-            const resetBtn = createEl('button', 'padding:8px 16px;border-radius:6px;font-size:13px;font-weight:500;cursor:pointer;margin-left:auto;', 'Reset Defaults');
-            resetBtn.style.background = t.btnSecBg;
-            resetBtn.style.color = t.btnDangerText;
-            resetBtn.style.border = `1px solid ${t.border}`;
-
             const importInput = createEl('input', 'display:none;');
             importInput.type = 'file';
             importInput.accept = '.json,application/json';
 
             backupRow.appendChild(importBtn);
             backupRow.appendChild(exportBtn);
-            backupRow.appendChild(resetBtn);
             backupRow.appendChild(importInput);
             backupSec.appendChild(backupRow);
             body.appendChild(backupSec);
+
+            // SECTION 6: RESET SETTINGS
+            const resetSec = createSection(
+                '🔄 Reset Settings',
+                'Restore all caption settings back to their default values.'
+            );
+
+            const resetRow = createEl('div', 'display:flex;align-items:center;');
+
+            const resetBtn = createEl('button', 'padding:8px 16px;border-radius:6px;font-size:13px;font-weight:500;cursor:pointer;', 'Reset Defaults');
+            resetBtn.style.background = t.btnSecBg;
+            resetBtn.style.color = t.btnDangerText;
+            resetBtn.style.border = `1px solid ${t.border}`;
+
+            resetRow.appendChild(resetBtn);
+            resetSec.appendChild(resetRow);
+            body.appendChild(resetSec);
 
             // Inline status banner (used by Import / Export feedback)
             const statusBar = createEl('div', 'display:none;padding:8px 22px;font-size:12px;font-weight:500;flex-shrink:0;');
