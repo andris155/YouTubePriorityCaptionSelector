@@ -662,6 +662,36 @@
 
             body.appendChild(channelSec);
 
+            // SECTION 5: IMPORT & EXPORT
+            const backupSec = createSection(
+                '⇅ Import & Export Settings',
+                'Back up your settings to a JSON file or restore them from a previous export.'
+            );
+
+            const backupRow = createEl('div', 'display:flex;gap:10px;flex-wrap:wrap;');
+
+            const importBtn = createEl('button', 'padding:8px 16px;border-radius:6px;font-size:13px;font-weight:500;cursor:pointer;display:inline-flex;align-items:center;gap:6px;', '↓ Import');
+            importBtn.style.background = t.btnSecBg;
+            importBtn.style.color = t.btnSecText;
+            importBtn.style.border = `1px solid ${t.border}`;
+            importBtn.title = 'Import settings from a JSON file';
+
+            const exportBtn = createEl('button', 'padding:8px 16px;border-radius:6px;font-size:13px;font-weight:500;cursor:pointer;display:inline-flex;align-items:center;gap:6px;', '↑ Export');
+            exportBtn.style.background = t.btnSecBg;
+            exportBtn.style.color = t.btnSecText;
+            exportBtn.style.border = `1px solid ${t.border}`;
+            exportBtn.title = 'Export current settings to a JSON file';
+
+            const importInput = createEl('input', 'display:none;');
+            importInput.type = 'file';
+            importInput.accept = '.json,application/json';
+
+            backupRow.appendChild(importBtn);
+            backupRow.appendChild(exportBtn);
+            backupRow.appendChild(importInput);
+            backupSec.appendChild(backupRow);
+            body.appendChild(backupSec);
+
             // Inline status banner (used by Import / Export feedback)
             const statusBar = createEl('div', 'display:none;padding:8px 22px;font-size:12px;font-weight:500;flex-shrink:0;');
             statusBar.style.background = t.bgCard;
@@ -690,37 +720,14 @@
             };
 
             // 3. Footer with Action Buttons
-            const footer = createEl('div', 'padding:14px 22px;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;flex-shrink:0;');
+            const footer = createEl('div', 'padding:14px 22px;display:flex;justify-content:space-between;align-items:center;flex-shrink:0;');
             footer.style.background = t.bgCard;
             footer.style.borderTop = `1px solid ${t.borderSubtle}`;
 
-            const leftBtns = createEl('div', 'display:flex;gap:8px;flex-wrap:wrap;');
-
-            const resetBtn = createEl('button', 'padding:8px 14px;border-radius:6px;font-size:13px;font-weight:500;cursor:pointer;', 'Reset Defaults');
+            const resetBtn = createEl('button', 'padding:8px 16px;border-radius:6px;font-size:13px;font-weight:500;cursor:pointer;', 'Reset Defaults');
             resetBtn.style.background = t.btnSecBg;
             resetBtn.style.color = t.btnDangerText;
             resetBtn.style.border = `1px solid ${t.border}`;
-
-            const importBtn = createEl('button', 'padding:8px 14px;border-radius:6px;font-size:13px;font-weight:500;cursor:pointer;', 'Import');
-            importBtn.style.background = t.btnSecBg;
-            importBtn.style.color = t.btnSecText;
-            importBtn.style.border = `1px solid ${t.border}`;
-            importBtn.title = 'Import settings from a JSON file';
-
-            const exportBtn = createEl('button', 'padding:8px 14px;border-radius:6px;font-size:13px;font-weight:500;cursor:pointer;', 'Export');
-            exportBtn.style.background = t.btnSecBg;
-            exportBtn.style.color = t.btnSecText;
-            exportBtn.style.border = `1px solid ${t.border}`;
-            exportBtn.title = 'Export current settings to a JSON file';
-
-            const importInput = createEl('input', 'display:none;');
-            importInput.type = 'file';
-            importInput.accept = '.json,application/json';
-
-            leftBtns.appendChild(resetBtn);
-            leftBtns.appendChild(importBtn);
-            leftBtns.appendChild(exportBtn);
-            leftBtns.appendChild(importInput);
 
             const rightBtns = createEl('div', 'display:flex;gap:10px;');
             const cancelBtn = createEl('button', 'padding:8px 18px;border-radius:6px;font-size:13px;font-weight:500;cursor:pointer;', 'Cancel');
@@ -735,7 +742,7 @@
             rightBtns.appendChild(cancelBtn);
             rightBtns.appendChild(saveBtn);
 
-            footer.appendChild(leftBtns);
+            footer.appendChild(resetBtn);
             footer.appendChild(rightBtns);
 
             modal.appendChild(header);
