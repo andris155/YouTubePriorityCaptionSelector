@@ -324,8 +324,13 @@
         return el;
     }
 
+    let closeSettingsModal = null;
+
     function openSettingsModal() {
         try {
+            if (closeSettingsModal) {
+                closeSettingsModal();
+            }
             const existing = doc.getElementById('yt-caption-settings-modal');
             if (existing) existing.remove();
 
@@ -895,13 +900,20 @@
             themeObserver.observe(doc.documentElement, { attributes: true, attributeFilter: ['dark'] });
 
             const close = () => {
-                if (statusTimer) clearTimeout(statusTimer);
+                if (statusTimer) {
+                    clearTimeout(statusTimer);
+                    statusTimer = null;
+                }
                 overlay.remove();
                 themeObserver.disconnect();
                 doc.removeEventListener('keydown', handleKeyDown, true);
                 doc.removeEventListener('fullscreenchange', handleFullscreenChange);
                 doc.removeEventListener('webkitfullscreenchange', handleFullscreenChange);
+                if (closeSettingsModal === close) {
+                    closeSettingsModal = null;
+                }
             };
+            closeSettingsModal = close;
 
             const handleKeyDown = (e) => {
                 if (e.key === 'Escape') {
@@ -998,6 +1010,7 @@
                 input.type = 'file';
                 input.accept = '.json,application/json';
                 input.style.display = 'none';
+                input.addEventListener('cancel', () => input.remove(), { once: true });
                 input.onchange = async () => {
                     try {
                         const file = input.files?.[0];
