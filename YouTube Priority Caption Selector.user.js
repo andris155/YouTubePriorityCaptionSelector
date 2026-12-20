@@ -258,17 +258,20 @@
     }
 
     function saveConfig(cfg) {
+        let saved = false;
         try {
             if (typeof GM_setValue === 'function') {
                 GM_setValue('user_config', cfg);
+                saved = true;
             }
+        } catch {}
+        try {
             if (typeof localStorage !== 'undefined') {
                 localStorage.setItem('yt_caption_user_config', JSON.stringify(cfg));
+                saved = true;
             }
-            return true;
-        } catch {
-            return false;
-        }
+        } catch {}
+        return saved;
     }
 
     const CONFIG = loadConfig();
@@ -962,10 +965,14 @@
                 if (confirm('Are you sure you want to reset all caption settings to defaults?')) {
                     try {
                         if (typeof GM_setValue === 'function') GM_setValue('user_config', null);
-                        localStorage.removeItem('yt_caption_user_config');
-                        close();
-                        win.location.reload();
                     } catch {}
+                    try {
+                        if (typeof localStorage !== 'undefined') {
+                            localStorage.removeItem('yt_caption_user_config');
+                        }
+                    } catch {}
+                    close();
+                    win.location.reload();
                 }
             };
         } catch (e) {
