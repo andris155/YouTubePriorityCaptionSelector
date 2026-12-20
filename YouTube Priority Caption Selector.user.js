@@ -1584,18 +1584,16 @@
             scriptApplyingTimer = null;
         }
         try {
-            let toggledOffViaApi = false;
             try {
                 player.setOption('captions', 'translationLanguage', {});
                 player.setOption('captions', 'track', {});
                 if (typeof player.toggleSubtitlesOff === 'function') {
                     player.toggleSubtitlesOff();
-                    toggledOffViaApi = true;
                 }
             } catch {}
 
             const ccButton = getCCButton(player);
-            if (!toggledOffViaApi && ccButton && ccButton.getAttribute('aria-pressed') === 'true') {
+            if (ccButton && ccButton.getAttribute('aria-pressed') === 'true') {
                 ccButton.click();
             }
             lastKnownCaptionState = getCaptionStateSnapshot(player, ccButton);
@@ -2122,6 +2120,10 @@
 
     function handleAudioTrackChange(player, eventData, prevTrackId = '') {
         if (!isCaptionContextActive() || isAdPlaying(player)) return;
+        const targetId = getTargetVideoId();
+        const expectedVideoId = player?.getVideoData?.()?.video_id || '';
+        if (!expectedVideoId || (targetId && expectedVideoId !== targetId)) return;
+
         const currentAudio = player?.getAudioTrack?.();
         const trackId = currentAudio?.id || currentAudio?.languageCode || eventData?.id || eventData?.languageCode || '';
         const knownPrev = lastAudioTrackId || prevTrackId;
@@ -2140,7 +2142,6 @@
         isAudioTrackChanging = true;
         processedVideoId = '';
         manualOverrideVideoId = '';
-        const expectedVideoId = player?.getVideoData?.()?.video_id || '';
 
         if (audioTrackApplyTimer) {
             clearTimeout(audioTrackApplyTimer);
@@ -2220,7 +2221,10 @@
         document.addEventListener('volumechange', (e) => {
             if (!isCaptionContextActive() || isShortsDisabled()) return;
             if (e?.target?.closest?.('#inline-preview-player, ytd-video-preview')) return;
-            handleVolumeOrMuteChange();
+            const sourcePlayer = e?.target?.closest?.('#movie_player, .html5-video-player');
+            const activePlayer = getPlayer(getTargetVideoId());
+            if (!sourcePlayer || (activePlayer && sourcePlayer !== activePlayer)) return;
+            handleVolumeOrMuteChange(null, sourcePlayer);
         }, true);
     }
 
