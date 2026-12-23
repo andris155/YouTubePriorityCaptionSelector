@@ -930,6 +930,10 @@
 
             saveBtn.onclick = () => {
                 draft.PRIORITY = draft.PRIORITY.filter(p => p.lang?.trim());
+                const whiteChannels = whiteInput.value.split(',').map(s => s.trim()).filter(Boolean);
+                const blackChannels = blackInput.value.split(',').map(s => s.trim()).filter(Boolean);
+                draft.CHANNEL_WHITELIST = { enabled: whiteChannels.length > 0, channels: whiteChannels };
+                draft.CHANNEL_BLACKLIST = { enabled: blackChannels.length > 0, channels: blackChannels };
                 if (!saveConfig(draft)) {
                     showStatus('Save failed: could not persist settings.', true);
                     return;
@@ -1998,13 +2002,16 @@
         }
 
         // 6. Fall back to Auto-Translate if configured
-        const baseTrack = CONFIG.AUTO_TRANSLATE_TARGET ? pickBestBaseTrackForTranslation(tracks) : null;
-        if (baseTrack && matchesLanguage(baseTrack, CONFIG.AUTO_TRANSLATE_TARGET)) {
-            log(`Base track [${baseTrack.languageCode}] already matches auto-translate target [${CONFIG.AUTO_TRANSLATE_TARGET}]. Activating directly.`);
-            smartMuteTurnedCaptionsOn = smartMuteBypassedDisable;
-            applyCaptionsWithMount(player, baseTrack, null, playerVideoId, immediate);
-            return true;
+        if (CONFIG.AUTO_TRANSLATE_TARGET) {
+            const directTargetTrack = findMatchingTrack(tracks, { lang: CONFIG.AUTO_TRANSLATE_TARGET });
+            if (directTargetTrack) {
+                log(`Existing track [${directTargetTrack.languageCode}] matches auto-translate target [${CONFIG.AUTO_TRANSLATE_TARGET}]. Activating directly.`);
+                smartMuteTurnedCaptionsOn = smartMuteBypassedDisable;
+                applyCaptionsWithMount(player, directTargetTrack, null, playerVideoId, immediate);
+                return true;
+            }
         }
+        const baseTrack = CONFIG.AUTO_TRANSLATE_TARGET ? pickBestBaseTrackForTranslation(tracks) : null;
         const translationObj = baseTrack ? getTranslationLanguageObject(player, playerVideoId, CONFIG.AUTO_TRANSLATE_TARGET) : null;
 
         if (baseTrack && translationObj) {
@@ -2153,6 +2160,7 @@
 
             const clickedPlayer = e.target?.closest?.('#movie_player, .html5-video-player');
             if (!clickedPlayer || clickedPlayer.id === 'inline-preview-player') return;
+            if (isAdPlaying(clickedPlayer)) return;
 
             const targetId = getTargetVideoId();
             const videoId = clickedPlayer.getVideoData?.()?.video_id || targetId;
@@ -2200,7 +2208,7 @@
                 clickCheckTimer = null;
                 pendingClickSnapshot = null;
                 if (!snap || isScriptApplying || isVolumeOrMuteChanging || isAudioTrackChanging) return;
-                if (!snap.player?.isConnected) return;
+                if (!snap.player?.isConnected || isAdPlaying(snap.player)) return;
                 const currentVideoId = snap.player.getVideoData?.()?.video_id;
                 if (!currentVideoId || currentVideoId !== snap.videoId) return;
                 if (mountTimer && snap.videoId === processedVideoId && !snap.isSettingsMenuItem) return;
@@ -2255,6 +2263,7 @@
         if (!player) return;
 
         if (activePlayer && player !== activePlayer) return;
+        if (isAdPlaying(player)) return;
 
         const videoId = player.getVideoData?.()?.video_id;
         if (!videoId || (targetId && videoId !== targetId)) return;
@@ -2283,11 +2292,12 @@
         log(`Mute/Volume state changed to ${isMuted ? 'MUTED' : 'UNMUTED'}. Re-evaluating captions.`);
 
         isVolumeOrMuteChanging = true;
+        let applied = true;
         try {
             if (isMuted) {
                 smartMuteTurnedCaptionsOn = false;
                 processedVideoId = '';
-                applyCaptionPreference(player, true);
+                applied = applyCaptionPreference(player, true);
             } else {
                 if (smartMuteTurnedCaptionsOn) {
                     if (CONFIG.RESPECT_MANUAL_OVERRIDE && videoId === manualOverrideVideoId) return;
@@ -2297,7 +2307,7 @@
                     turnOffCaptions(player, videoId, true);
                 } else {
                     processedVideoId = '';
-                    applyCaptionPreference(player, true);
+                    applied = applyCaptionPreference(player, true);
                 }
             }
         } finally {
@@ -2307,6 +2317,9 @@
             volumeChangeTimer = setTimeout(() => {
                 volumeChangeTimer = null;
                 isVolumeOrMuteChanging = false;
+                if (!applied && isCaptionContextActive() && player.isConnected) {
+                    scheduleCaptionCheck();
+                }
             }, 150);
         }
     }
