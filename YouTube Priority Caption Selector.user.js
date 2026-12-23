@@ -305,6 +305,10 @@
 
     const NORMALIZED_WHITELIST = normalizeChannelEntries(CONFIG.CHANNEL_WHITELIST?.channels);
     const NORMALIZED_BLACKLIST = normalizeChannelEntries(CONFIG.CHANNEL_BLACKLIST?.channels);
+    const HAS_HANDLE_CHANNEL_RULES = Boolean(
+        (CONFIG.CHANNEL_WHITELIST?.enabled && NORMALIZED_WHITELIST.some(e => e.clean.startsWith('@'))) ||
+        (CONFIG.CHANNEL_BLACKLIST?.enabled && NORMALIZED_BLACKLIST.some(e => e.clean.startsWith('@')))
+    );
 
     function isYouTubeDarkMode() {
         try {
@@ -691,11 +695,19 @@
                 'Specify comma-separated channel names, @handles, or channel IDs.'
             );
 
-            const whiteRow = createEl('div', 'display:flex;flex-direction:column;gap:4px;');
-            const whiteLabel = createEl('span', 'font-size:12px;font-weight:500;', 'Whitelist (Always Keep Captions ON):');
-            whiteLabel.style.color = t.textMain;
-            whiteRow.appendChild(whiteLabel);
+            const whiteToggle = createToggleRow(
+                '✅ Whitelist (Always Keep Captions ON)',
+                'Bypass auto-disable rules for the channels listed below.',
+                () => draft.CHANNEL_WHITELIST?.enabled,
+                (val) => {
+                    draft.CHANNEL_WHITELIST = draft.CHANNEL_WHITELIST || { channels: [] };
+                    draft.CHANNEL_WHITELIST.enabled = val;
+                    whiteRow.style.display = val ? 'flex' : 'none';
+                }
+            );
+            channelSec.appendChild(whiteToggle);
 
+            const whiteRow = createEl('div', `display:${draft.CHANNEL_WHITELIST?.enabled ? 'flex' : 'none'};flex-direction:column;gap:4px;margin-left:14px;margin-top:-4px;`);
             const whiteInput = createEl('input', 'width:100%;padding:8px 12px;border-radius:6px;font-size:13px;box-sizing:border-box;');
             whiteInput.style.background = t.bgInput;
             whiteInput.style.color = t.textMain;
@@ -703,17 +715,25 @@
             whiteInput.placeholder = 'e.g. @CreatorName, ChannelTitle';
             whiteInput.value = (draft.CHANNEL_WHITELIST?.channels || []).join(', ');
             whiteInput.oninput = () => {
-                const list = whiteInput.value.split(',').map(s => s.trim()).filter(Boolean);
-                draft.CHANNEL_WHITELIST = { enabled: list.length > 0, channels: list };
+                draft.CHANNEL_WHITELIST = draft.CHANNEL_WHITELIST || { enabled: false, channels: [] };
+                draft.CHANNEL_WHITELIST.channels = whiteInput.value.split(',').map(s => s.trim()).filter(Boolean);
             };
             whiteRow.appendChild(whiteInput);
             channelSec.appendChild(whiteRow);
 
-            const blackRow = createEl('div', 'display:flex;flex-direction:column;gap:4px;');
-            const blackLabel = createEl('span', 'font-size:12px;font-weight:500;', 'Blacklist (Always Keep Captions OFF):');
-            blackLabel.style.color = t.textMain;
-            blackRow.appendChild(blackLabel);
+            const blackToggle = createToggleRow(
+                '⛔ Blacklist (Always Keep Captions OFF)',
+                'Always turn captions OFF for the channels listed below.',
+                () => draft.CHANNEL_BLACKLIST?.enabled,
+                (val) => {
+                    draft.CHANNEL_BLACKLIST = draft.CHANNEL_BLACKLIST || { channels: [] };
+                    draft.CHANNEL_BLACKLIST.enabled = val;
+                    blackRow.style.display = val ? 'flex' : 'none';
+                }
+            );
+            channelSec.appendChild(blackToggle);
 
+            const blackRow = createEl('div', `display:${draft.CHANNEL_BLACKLIST?.enabled ? 'flex' : 'none'};flex-direction:column;gap:4px;margin-left:14px;margin-top:-4px;`);
             const blackInput = createEl('input', 'width:100%;padding:8px 12px;border-radius:6px;font-size:13px;box-sizing:border-box;');
             blackInput.style.background = t.bgInput;
             blackInput.style.color = t.textMain;
@@ -721,15 +741,13 @@
             blackInput.placeholder = 'e.g. @LofiGirl, UC-12345...';
             blackInput.value = (draft.CHANNEL_BLACKLIST?.channels || []).join(', ');
             blackInput.oninput = () => {
-                const list = blackInput.value.split(',').map(s => s.trim()).filter(Boolean);
-                draft.CHANNEL_BLACKLIST = { enabled: list.length > 0, channels: list };
+                draft.CHANNEL_BLACKLIST = draft.CHANNEL_BLACKLIST || { enabled: false, channels: [] };
+                draft.CHANNEL_BLACKLIST.channels = blackInput.value.split(',').map(s => s.trim()).filter(Boolean);
             };
             themeUpdaters.push(() => {
-                whiteLabel.style.color = t.textMain;
                 whiteInput.style.background = t.bgInput;
                 whiteInput.style.color = t.textMain;
                 whiteInput.style.border = `1px solid ${t.border}`;
-                blackLabel.style.color = t.textMain;
                 blackInput.style.background = t.bgInput;
                 blackInput.style.color = t.textMain;
                 blackInput.style.border = `1px solid ${t.border}`;
@@ -811,7 +829,9 @@
                 nativeLangInput.value = (draft.NATIVE_LANG_AUTO_DISABLE?.languages || []).join(', ');
                 nativeLangInputRow.style.display = draft.NATIVE_LANG_AUTO_DISABLE?.enabled ? 'flex' : 'none';
                 whiteInput.value = (draft.CHANNEL_WHITELIST?.channels || []).join(', ');
+                whiteRow.style.display = draft.CHANNEL_WHITELIST?.enabled ? 'flex' : 'none';
                 blackInput.value = (draft.CHANNEL_BLACKLIST?.channels || []).join(', ');
+                blackRow.style.display = draft.CHANNEL_BLACKLIST?.enabled ? 'flex' : 'none';
                 toggleSyncers.forEach(fn => fn());
             };
 
@@ -898,6 +918,10 @@
                 }
             });
             themeObserver.observe(doc.documentElement, { attributes: true, attributeFilter: ['dark'] });
+            const ytApp = doc.querySelector('ytd-app');
+            if (ytApp) {
+                themeObserver.observe(ytApp, { attributes: true, attributeFilter: ['dark'] });
+            }
 
             const close = () => {
                 if (statusTimer) {
@@ -930,10 +954,14 @@
 
             saveBtn.onclick = () => {
                 draft.PRIORITY = draft.PRIORITY.filter(p => p.lang?.trim());
-                const whiteChannels = whiteInput.value.split(',').map(s => s.trim()).filter(Boolean);
-                const blackChannels = blackInput.value.split(',').map(s => s.trim()).filter(Boolean);
-                draft.CHANNEL_WHITELIST = { enabled: whiteChannels.length > 0, channels: whiteChannels };
-                draft.CHANNEL_BLACKLIST = { enabled: blackChannels.length > 0, channels: blackChannels };
+                draft.CHANNEL_WHITELIST = {
+                    enabled: Boolean(draft.CHANNEL_WHITELIST?.enabled),
+                    channels: whiteInput.value.split(',').map(s => s.trim()).filter(Boolean)
+                };
+                draft.CHANNEL_BLACKLIST = {
+                    enabled: Boolean(draft.CHANNEL_BLACKLIST?.enabled),
+                    channels: blackInput.value.split(',').map(s => s.trim()).filter(Boolean)
+                };
                 if (!saveConfig(draft)) {
                     showStatus('Save failed: could not persist settings.', true);
                     return;
@@ -1450,18 +1478,11 @@
                         'ytd-reel-video-renderer[is-active] #channel-name a[href*="/@"]',
                         'ytd-reel-video-renderer[is-active] a[href*="/@"]'
                     ]
-                    : (searchRoot === document
-                        ? [
-                            '#owner a[href*="/@"]',
-                            '#above-the-fold #owner a[href*="/@"]',
-                            '#above-the-fold a[href*="/@"]',
-                            'ytd-watch-metadata a[href*="/@"]'
-                        ]
-                        : [
-                            '#owner a[href*="/@"]',
-                            '#above-the-fold #owner a[href*="/@"]',
-                            'ytd-video-owner-renderer a[href*="/@"]'
-                        ]);
+                    : [
+                        '#owner a[href*="/@"]',
+                        '#above-the-fold #owner a[href*="/@"]',
+                        'ytd-video-owner-renderer a[href*="/@"]'
+                    ];
                 for (const selector of handleSelectors) {
                     const candidate = searchRoot.querySelector(selector);
                     if (candidate?.href) {
@@ -1586,19 +1607,6 @@
         return player ? (player.querySelector?.(selector) || null) : document.querySelector(selector);
     }
 
-    function isCaptionsActive(player) {
-        try {
-            const ccButton = getCCButton(player);
-            if (ccButton) {
-                return ccButton.getAttribute('aria-pressed') === 'true';
-            }
-            const track = player?.getOption?.('captions', 'track');
-            return Boolean(track?.languageCode);
-        } catch {
-            return false;
-        }
-    }
-
     function getCaptionStateSnapshot(player, ccButton = undefined) {
         if (!player) return '';
         try {
@@ -1622,7 +1630,7 @@
             const ccButton = getCCButton(player);
             const cc = ccButton?.getAttribute('aria-pressed') || '';
             if (expectedCaptionTarget.mode === 'off') {
-                return cc !== 'true' && !track?.languageCode;
+                return cc === 'false' || (cc !== 'true' && !track?.languageCode);
             }
             if (expectedCaptionTarget.mode === 'on') {
                 const trackOk = track?.languageCode === expectedCaptionTarget.languageCode &&
@@ -1648,6 +1656,18 @@
         }, 250);
     }
 
+    function deferUntilAdEnds(player, activeVideoId) {
+        const vid = activeVideoId || player?.getVideoData?.()?.video_id || '';
+        const targetId = getTargetVideoId();
+        if (activeVideoId && targetId && activeVideoId !== targetId) return;
+        if (CONFIG.RESPECT_MANUAL_OVERRIDE && vid && vid === manualOverrideVideoId) return;
+        if (!vid || processedVideoId === vid) {
+            processedVideoId = '';
+        }
+        expectedCaptionTarget = null;
+        scheduleCaptionCheck();
+    }
+
     function executeTurnOff(player, activeVideoId = '') {
         isScriptApplying = true;
         if (scriptApplyingTimer) {
@@ -1656,12 +1676,14 @@
         }
         const vid = activeVideoId || player?.getVideoData?.()?.video_id || '';
         expectedCaptionTarget = vid ? { mode: 'off', videoId: vid } : null;
+        let apiToggledOff = false;
         try {
             try {
                 player.setOption('captions', 'translationLanguage', {});
                 player.setOption('captions', 'track', {});
                 if (typeof player.toggleSubtitlesOff === 'function') {
                     player.toggleSubtitlesOff();
+                    apiToggledOff = true;
                 }
             } catch {}
 
@@ -1672,11 +1694,20 @@
                 if (ccVerifyTimer) clearTimeout(ccVerifyTimer);
                 ccVerifyTimer = setTimeout(() => {
                     ccVerifyTimer = null;
-                    if (!player.isConnected || isAdPlaying(player)) return;
+                    if (!player.isConnected) return;
+                    if (isAdPlaying(player)) {
+                        deferUntilAdEnds(player, activeVideoId);
+                        return;
+                    }
                     if (activeVideoId && player.getVideoData?.()?.video_id !== activeVideoId) return;
                     if (CONFIG.RESPECT_MANUAL_OVERRIDE && activeVideoId && activeVideoId === manualOverrideVideoId) return;
                     const btn = getCCButton(player);
-                    if (btn && btn.getAttribute('aria-pressed') === 'true') {
+                    let trackAlreadyOff = false;
+                    try {
+                        const currentTrack = player.getOption?.('captions', 'track');
+                        trackAlreadyOff = currentTrack !== undefined && !currentTrack?.languageCode;
+                    } catch {}
+                    if (btn && btn.getAttribute('aria-pressed') === 'true' && (!trackAlreadyOff || !apiToggledOff)) {
                         isScriptApplying = true;
                         try {
                             btn.click();
@@ -1684,7 +1715,7 @@
                             endScriptApply(player);
                         }
                     }
-                }, 60);
+                }, 200);
             }
             lastKnownCaptionState = getCaptionStateSnapshot(player, ccButton);
         } finally {
@@ -1700,7 +1731,11 @@
         if (activeVideoId && !immediate) {
             mountTimer = setTimeout(() => {
                 mountTimer = null;
-                if (!player.isConnected || isAdPlaying(player)) return;
+                if (!player.isConnected) return;
+                if (isAdPlaying(player)) {
+                    deferUntilAdEnds(player, activeVideoId);
+                    return;
+                }
                 if (player.getVideoData?.()?.video_id !== activeVideoId) return;
                 if (CONFIG.RESPECT_MANUAL_OVERRIDE && activeVideoId === manualOverrideVideoId) return;
                 executeTurnOff(player, activeVideoId);
@@ -1718,7 +1753,11 @@
         };
 
         const apply = () => {
-            if (!player.isConnected || isAdPlaying(player)) return;
+            if (!player.isConnected) return;
+            if (isAdPlaying(player)) {
+                deferUntilAdEnds(player, activeVideoId);
+                return;
+            }
             if (activeVideoId && player.getVideoData?.()?.video_id !== activeVideoId) return;
             if (CONFIG.RESPECT_MANUAL_OVERRIDE && activeVideoId && activeVideoId === manualOverrideVideoId) return;
 
@@ -1763,8 +1802,12 @@
                         }
                     } catch {}
 
+                    let apiToggledOn = false;
                     if (typeof player.toggleSubtitlesOn === 'function') {
-                        try { player.toggleSubtitlesOn(); } catch {}
+                        try {
+                            player.toggleSubtitlesOn();
+                            apiToggledOn = true;
+                        } catch {}
                     }
 
                     // Defer CC button fallback click so an async aria-pressed update after
@@ -1773,11 +1816,27 @@
                         if (ccVerifyTimer) clearTimeout(ccVerifyTimer);
                         ccVerifyTimer = setTimeout(() => {
                             ccVerifyTimer = null;
-                            if (!player.isConnected || isAdPlaying(player)) return;
+                            if (!player.isConnected) return;
+                            if (isAdPlaying(player)) {
+                                deferUntilAdEnds(player, activeVideoId);
+                                return;
+                            }
                             if (activeVideoId && player.getVideoData?.()?.video_id !== activeVideoId) return;
                             if (CONFIG.RESPECT_MANUAL_OVERRIDE && activeVideoId && activeVideoId === manualOverrideVideoId) return;
                             const btn = getCCButton(player);
-                            if (btn && btn.getAttribute('aria-pressed') !== 'true') {
+                            let trackAlreadyApplied = false;
+                            try {
+                                const currentTrack = player.getOption?.('captions', 'track');
+                                const currentTrans = player.getOption?.('captions', 'translationLanguage');
+                                const currentTransLang = currentTrans?.languageCode || currentTrack?.translationLanguage?.languageCode || '';
+                                trackAlreadyApplied = Boolean(
+                                    currentTrack?.languageCode === trackPayload.languageCode &&
+                                    (currentTrack?.vssId || '') === (trackPayload.vssId || '') &&
+                                    (currentTrack?.kind || '') === (trackPayload.kind || '') &&
+                                    currentTransLang === (translationObj?.languageCode || '')
+                                );
+                            } catch {}
+                            if (btn && btn.getAttribute('aria-pressed') !== 'true' && (!trackAlreadyApplied || !apiToggledOn)) {
                                 isScriptApplying = true;
                                 try {
                                     btn.click();
@@ -1785,7 +1844,7 @@
                                     endScriptApply(player);
                                 }
                             }
-                        }, 60);
+                        }, 200);
                     }
                 }
                 lastKnownCaptionState = getCaptionStateSnapshot(player, ccButton);
@@ -1885,7 +1944,7 @@
         );
     }
 
-    function applyCaptionPreference(player, immediate = false) {
+    function applyCaptionPreference(player, immediate = false, muteStateOverride = null) {
         if (!player || typeof player.getOption !== 'function') return false;
 
         hookPlayerEvents(player);
@@ -1929,7 +1988,9 @@
             return true;
         }
 
-        const isMuted = CONFIG.SMART_MUTE ? isPlayerMuted(player) : false;
+        const isMuted = CONFIG.SMART_MUTE
+            ? (typeof muteStateOverride === 'boolean' ? muteStateOverride : isPlayerMuted(player))
+            : false;
         if (CONFIG.SMART_MUTE) {
             lastMuteState = isMuted;
         }
@@ -1943,8 +2004,23 @@
             CONFIG.DISABLE_ON_MUSIC ||
             CONFIG.NATIVE_LANG_AUTO_DISABLE?.enabled
         );
-        if (needsPlayerMetadata && !immediate && pollAttempts < 6 && !getFreshPlayerResponse(player, playerVideoId)) {
+        if (needsPlayerMetadata && pollAttempts < 6 && !getFreshPlayerResponse(player, playerVideoId)) {
             return false;
+        }
+
+        // If @handle channel rules are active on a watch/live page and ownerProfileUrl didn't
+        // supply a handle, wait briefly for ytd-watch-metadata to update to this video ID.
+        if (HAS_HANDLE_CHANNEL_RULES && pollAttempts < 6) {
+            const { pathname } = location;
+            if (pathname.startsWith('/watch') || pathname.startsWith('/live')) {
+                const channelInfo = getVideoChannelInfo(player, playerVideoId);
+                if (!channelInfo.handle) {
+                    const watchMeta = document.querySelector('ytd-watch-metadata');
+                    if (watchMeta?.getAttribute?.('video-id') !== playerVideoId) {
+                        return false;
+                    }
+                }
+            }
         }
 
         // 1. Channel Whitelist / Blacklist & Music Video Checks
@@ -1962,6 +2038,15 @@
         // 2. Retrieve Caption Tracks (needed for priority matching and ASR-based audio language detection)
         const tracks = getAvailableTracks(player, playerVideoId);
         if (!tracks.length) {
+            const response = getFreshPlayerResponse(player, playerVideoId);
+            const hasExplicitEmptyTracks = Boolean(
+                response?.captions?.playerCaptionsTracklistRenderer &&
+                (!Array.isArray(response.captions.playerCaptionsTracklistRenderer.captionTracks) ||
+                 response.captions.playerCaptionsTracklistRenderer.captionTracks.length === 0)
+            );
+            if (!hasExplicitEmptyTracks && pollAttempts < 4) {
+                return false;
+            }
             if (hasNoCaptionsAvailable(player, playerVideoId, tracks)) {
                 smartMuteTurnedCaptionsOn = false;
                 processedVideoId = playerVideoId;
@@ -2036,6 +2121,7 @@
         const targetId = getTargetVideoId();
         if (targetId && targetId !== lastTargetVideoId) {
             lastTargetVideoId = targetId;
+            lastObservedUrl = location.href;
             resetVideoState();
         }
 
@@ -2136,11 +2222,27 @@
             effectiveVideoId = activePlayer?.getVideoData?.()?.video_id || '';
         }
 
+        const prevObservedUrl = lastObservedUrl;
         lastObservedUrl = location.href;
+        let prevTargetId = '';
+        try {
+            const prevUrl = new URL(prevObservedUrl);
+            const prevMatch = prevUrl.pathname.match(RE_PATH_VIDEO_ID);
+            prevTargetId = prevMatch
+                ? (prevMatch[1] === 'videoseries' ? '' : prevMatch[1])
+                : (prevUrl.search.includes('v=') ? (prevUrl.searchParams.get('v') || '') : '');
+        } catch {}
+
+        const isContinuingSameVideo = Boolean(
+            effectiveVideoId && (
+                hasActiveMiniplayer() ||
+                (nextTargetId && (prevTargetId === nextTargetId || lastTargetVideoId === nextTargetId))
+            )
+        );
 
         // Preserve per-video state when the same video continues playing
         // (e.g. moving into Miniplayer or clicking a same-video timestamp link).
-        if (!forceReset && effectiveVideoId &&
+        if (!forceReset && isContinuingSameVideo &&
             (effectiveVideoId === manualOverrideVideoId || effectiveVideoId === processedVideoId)) {
             lastTargetVideoId = effectiveVideoId;
             clearPollInterval();
@@ -2157,6 +2259,7 @@
         document.addEventListener('click', (e) => {
             if (!e.isTrusted) return;
             if (!isCaptionContextActive()) return;
+            if (e.target?.closest?.('#yt-caption-settings-modal')) return;
 
             const clickedPlayer = e.target?.closest?.('#movie_player, .html5-video-player');
             if (!clickedPlayer || clickedPlayer.id === 'inline-preview-player') return;
@@ -2240,6 +2343,7 @@
             if (el && (el.isContentEditable || el.matches?.('input, textarea, select'))) {
                 return;
             }
+            if (doc.getElementById('yt-caption-settings-modal')) return;
 
             if (!isCaptionContextActive()) return;
 
@@ -2289,6 +2393,9 @@
         }
 
         lastMuteState = isMuted;
+        if (CONFIG.RESPECT_MANUAL_OVERRIDE && videoId === manualOverrideVideoId) {
+            return;
+        }
         log(`Mute/Volume state changed to ${isMuted ? 'MUTED' : 'UNMUTED'}. Re-evaluating captions.`);
 
         isVolumeOrMuteChanging = true;
@@ -2297,17 +2404,16 @@
             if (isMuted) {
                 smartMuteTurnedCaptionsOn = false;
                 processedVideoId = '';
-                applied = applyCaptionPreference(player, true);
+                applied = applyCaptionPreference(player, true, isMuted);
             } else {
                 if (smartMuteTurnedCaptionsOn) {
-                    if (CONFIG.RESPECT_MANUAL_OVERRIDE && videoId === manualOverrideVideoId) return;
                     smartMuteTurnedCaptionsOn = false;
                     processedVideoId = videoId;
                     log(`Unmuted: restoring captions to OFF (activated by Smart Mute).`);
                     turnOffCaptions(player, videoId, true);
                 } else {
                     processedVideoId = '';
-                    applied = applyCaptionPreference(player, true);
+                    applied = applyCaptionPreference(player, true, isMuted);
                 }
             }
         } finally {
@@ -2391,12 +2497,16 @@
         const videoId = player?.getVideoData?.()?.video_id;
         if (!videoId) return;
 
-        // Detect audio track switch via onApiChange
+        // Detect audio track switch via onApiChange (or seed lastAudioTrackId once available)
         const currentAudio = player?.getAudioTrack?.();
         const trackId = currentAudio?.id || currentAudio?.languageCode || '';
-        if (videoId === processedVideoId && trackId && lastAudioTrackId && trackId !== lastAudioTrackId) {
-            handleAudioTrackChange(player, currentAudio);
-            return;
+        if (videoId === processedVideoId && trackId) {
+            if (!lastAudioTrackId) {
+                lastAudioTrackId = trackId;
+            } else if (trackId !== lastAudioTrackId) {
+                handleAudioTrackChange(player, currentAudio);
+                return;
+            }
         }
 
         if (!CONFIG.RESPECT_MANUAL_OVERRIDE || videoId !== processedVideoId || videoId === manualOverrideVideoId) return;
@@ -2471,9 +2581,10 @@
     // Browser-agnostic SPA URL change fallback (covers Firefox/Safari if yt-* events change)
     const titleTarget = document.querySelector('title') || document.head;
     if (titleTarget) {
+        let lastTitleObservedUrl = location.href;
         new MutationObserver(() => {
-            if (location.href !== lastObservedUrl) {
-                lastObservedUrl = location.href;
+            if (location.href !== lastTitleObservedUrl) {
+                lastTitleObservedUrl = location.href;
                 scheduleCaptionCheck();
             }
         }).observe(titleTarget, { childList: true, subtree: true, characterData: true });
