@@ -281,7 +281,7 @@
     const RE_AUTO_VSS = /(?:^|\.)a\./i;
     const RE_AUTO_NAME = /\bauto(?:(?:-generated)?\b|mat)/i;
     const RE_LANG_PREFIX = /^[a-z]{2,3}(?:-[a-z0-9]{2,4})*$/;
-    const RE_HANDLE = /@([a-zA-Z0-9_.-]+)/;
+    const RE_HANDLE = /@([^\s/?&#]+)/;
 
     const NORMALIZED_NATIVE_LANGS = Array.isArray(CONFIG.NATIVE_LANG_AUTO_DISABLE?.languages)
         ? CONFIG.NATIVE_LANG_AUTO_DISABLE.languages
@@ -993,7 +993,7 @@
         }
     }
 
-    if (typeof GM_registerMenuCommand === 'function') {
+    if (window.self === window.top && typeof GM_registerMenuCommand === 'function') {
         GM_registerMenuCommand('⚙️ Edit Caption Settings', openSettingsModal);
 
         GM_registerMenuCommand('📤 Export Settings', () => {
@@ -1041,11 +1041,13 @@
                     if (typeof GM_setValue === 'function') {
                         GM_setValue('user_config', null);
                     }
+                } catch {}
+                try {
                     if (typeof localStorage !== 'undefined') {
                         localStorage.removeItem('yt_caption_user_config');
                     }
-                    win.location.reload();
                 } catch {}
+                win.location.reload();
             }
         });
     }
@@ -1073,6 +1075,8 @@
     let volumeChangeTimer = null;
     let audioTrackApplyTimer = null;
     let audioTrackResetTimer = null;
+    let clickCheckTimer = null;
+    let pendingClickSnapshot = null;
     let expectedCaptionTarget = null;
     let cachedPlayerResponse = null;
     let cachedPlayerResponseId = '';
@@ -1138,6 +1142,11 @@
             clearTimeout(audioTrackResetTimer);
             audioTrackResetTimer = null;
         }
+        if (clickCheckTimer) {
+            clearTimeout(clickCheckTimer);
+            clickCheckTimer = null;
+        }
+        pendingClickSnapshot = null;
         cachedPlayerResponse = null;
         cachedPlayerResponseId = '';
         cachedPlayerRef = null;
@@ -1393,6 +1402,17 @@
         );
     }
 
+    function extractHandleFromUrl(url) {
+        if (!url || typeof url !== 'string') return '';
+        const handleMatch = url.match(RE_HANDLE);
+        if (!handleMatch) return '';
+        let raw = handleMatch[1];
+        try {
+            raw = decodeURIComponent(raw);
+        } catch {}
+        return raw ? `@${raw}` : '';
+    }
+
     function getVideoChannelInfo(player, currentVideoId) {
         let author = player?.getVideoData?.()?.author || '';
         let channelId = '';
@@ -1403,10 +1423,7 @@
             author = author || response.videoDetails.author || '';
             channelId = response.videoDetails.channelId || '';
             const ownerUrl = response.microformat?.playerMicroformatRenderer?.ownerProfileUrl || '';
-            const handleMatch = ownerUrl.match(RE_HANDLE);
-            if (handleMatch) {
-                handle = `@${handleMatch[1]}`;
-            }
+            handle = extractHandleFromUrl(ownerUrl);
         }
 
         if (!handle) {
@@ -1415,13 +1432,20 @@
             if (!isShorts) {
                 const watchMeta = document.querySelector('ytd-watch-metadata');
                 const metaVideoId = watchMeta?.getAttribute?.('video-id') || '';
-                if (currentVideoId && metaVideoId) {
-                    searchRoot = metaVideoId === currentVideoId ? watchMeta : null;
+                if (currentVideoId) {
+                    searchRoot = (watchMeta && metaVideoId === currentVideoId) ? watchMeta : null;
+                } else {
+                    searchRoot = watchMeta || null;
                 }
             }
             if (searchRoot) {
                 const handleSelectors = isShorts
-                    ? ['ytd-reel-video-renderer[is-active] a[href*="/@"]']
+                    ? [
+                        'ytd-reel-video-renderer[is-active] ytd-reel-player-header-renderer #channel-name a[href*="/@"]',
+                        'ytd-reel-video-renderer[is-active] ytd-reel-player-header-renderer a[href*="/@"]',
+                        'ytd-reel-video-renderer[is-active] #channel-name a[href*="/@"]',
+                        'ytd-reel-video-renderer[is-active] a[href*="/@"]'
+                    ]
                     : (searchRoot === document
                         ? [
                             '#owner a[href*="/@"]',
@@ -1437,9 +1461,9 @@
                 for (const selector of handleSelectors) {
                     const candidate = searchRoot.querySelector(selector);
                     if (candidate?.href) {
-                        const handleMatch = candidate.href.match(RE_HANDLE);
-                        if (handleMatch) {
-                            handle = `@${handleMatch[1]}`;
+                        const extracted = extractHandleFromUrl(candidate.href);
+                        if (extracted) {
+                            handle = extracted;
                             break;
                         }
                     }
@@ -1523,10 +1547,19 @@
         const match = translationLangs.find(tl => tl.languageCode?.toLowerCase() === normalizedTarget) ||
                       translationLangs.find(tl => tl.languageCode?.toLowerCase().startsWith(`${normalizedTarget}-`));
 
+        const getDisplayName = (code) => {
+            try {
+                const displayNames = new Intl.DisplayNames(['en'], { type: 'language' });
+                return displayNames.of(code) || code;
+            } catch {
+                return code;
+            }
+        };
+
         if (match) {
             const name = match.languageName?.runs?.[0]?.text ||
                          match.languageName?.simpleText ||
-                         (typeof match.languageName === 'string' ? match.languageName : 'English');
+                         (typeof match.languageName === 'string' ? match.languageName : getDisplayName(match.languageCode || normalizedTarget));
 
             return {
                 languageCode: match.languageCode,
@@ -1538,15 +1571,9 @@
             return null;
         }
 
-        let fallbackName = normalizedTarget;
-        try {
-            const displayNames = new Intl.DisplayNames(['en'], { type: 'language' });
-            fallbackName = displayNames.of(normalizedTarget) || normalizedTarget;
-        } catch {}
-
         return {
             languageCode: normalizedTarget,
-            languageName: fallbackName
+            languageName: getDisplayName(normalizedTarget)
         };
     }
 
@@ -1573,9 +1600,10 @@
         try {
             const track = player.getOption?.('captions', 'track');
             const trans = player.getOption?.('captions', 'translationLanguage');
+            const transLang = trans?.languageCode || track?.translationLanguage?.languageCode || '';
             const btn = ccButton === undefined ? getCCButton(player) : ccButton;
             const cc = btn?.getAttribute('aria-pressed') || '';
-            return `${track?.languageCode || ''}|${track?.vssId || ''}|${track?.kind || ''}|${trans?.languageCode || ''}|${cc}`;
+            return `${track?.languageCode || ''}|${track?.vssId || ''}|${track?.kind || ''}|${transLang}|${cc}`;
         } catch {
             return '';
         }
@@ -1586,6 +1614,7 @@
         try {
             const track = player.getOption?.('captions', 'track');
             const trans = player.getOption?.('captions', 'translationLanguage');
+            const transLang = trans?.languageCode || track?.translationLanguage?.languageCode || '';
             const ccButton = getCCButton(player);
             const cc = ccButton?.getAttribute('aria-pressed') || '';
             if (expectedCaptionTarget.mode === 'off') {
@@ -1595,7 +1624,7 @@
                 const trackOk = track?.languageCode === expectedCaptionTarget.languageCode &&
                     (!expectedCaptionTarget.vssId || (track?.vssId || '') === expectedCaptionTarget.vssId) &&
                     (!expectedCaptionTarget.kind || (track?.kind || '') === expectedCaptionTarget.kind) &&
-                    (trans?.languageCode || '') === (expectedCaptionTarget.transLang || '');
+                    transLang === (expectedCaptionTarget.transLang || '');
                 return trackOk && cc !== 'false';
             }
         } catch {}
@@ -1632,9 +1661,26 @@
                 }
             } catch {}
 
+            // Defer CC button fallback click so an async aria-pressed update after
+            // setOption/toggleSubtitlesOff does not cause an accidental toggle back ON.
             const ccButton = getCCButton(player);
             if (ccButton && ccButton.getAttribute('aria-pressed') === 'true') {
-                ccButton.click();
+                if (ccVerifyTimer) clearTimeout(ccVerifyTimer);
+                ccVerifyTimer = setTimeout(() => {
+                    ccVerifyTimer = null;
+                    if (!player.isConnected) return;
+                    if (activeVideoId && player.getVideoData?.()?.video_id !== activeVideoId) return;
+                    if (CONFIG.RESPECT_MANUAL_OVERRIDE && activeVideoId && activeVideoId === manualOverrideVideoId) return;
+                    const btn = getCCButton(player);
+                    if (btn && btn.getAttribute('aria-pressed') === 'true') {
+                        isScriptApplying = true;
+                        try {
+                            btn.click();
+                        } finally {
+                            endScriptApply(player);
+                        }
+                    }
+                }, 60);
             }
             lastKnownCaptionState = getCaptionStateSnapshot(player, ccButton);
         } finally {
@@ -1650,6 +1696,7 @@
         if (activeVideoId && !immediate) {
             mountTimer = setTimeout(() => {
                 mountTimer = null;
+                if (!player.isConnected) return;
                 if (player.getVideoData?.()?.video_id !== activeVideoId) return;
                 if (CONFIG.RESPECT_MANUAL_OVERRIDE && activeVideoId === manualOverrideVideoId) return;
                 executeTurnOff(player, activeVideoId);
@@ -1667,6 +1714,7 @@
         };
 
         const apply = () => {
+            if (!player.isConnected) return;
             if (activeVideoId && player.getVideoData?.()?.video_id !== activeVideoId) return;
             if (CONFIG.RESPECT_MANUAL_OVERRIDE && activeVideoId && activeVideoId === manualOverrideVideoId) return;
 
@@ -1681,10 +1729,11 @@
                 try {
                     const currentTrack = player.getOption?.('captions', 'track');
                     const currentTrans = player.getOption?.('captions', 'translationLanguage');
+                    const currentTransLang = currentTrans?.languageCode || currentTrack?.translationLanguage?.languageCode || '';
                     const trackMatches = currentTrack?.languageCode === trackPayload.languageCode &&
                         (currentTrack?.vssId || '') === (trackPayload.vssId || '') &&
                         (currentTrack?.kind || '') === (trackPayload.kind || '') &&
-                        (currentTrans?.languageCode || '') === (translationObj?.languageCode || '');
+                        currentTransLang === (translationObj?.languageCode || '');
                     const ccPressed = Boolean(ccButton && ccButton.getAttribute('aria-pressed') === 'true');
                     alreadyActive = trackMatches && ccPressed;
                 } catch {}
@@ -1998,16 +2047,34 @@
             clearPollInterval();
             pollTargetId = targetId;
             pollAttempts = 0;
+        } else if (pollInterval) {
+            return;
         }
+
+        const MAX_WAIT_ATTEMPTS = 50; // ~15s at 300ms while waiting for player/target video load
+        let waitAttempts = 0;
 
         const attemptCheck = (resolvedPlayer = null) => {
             const activePlayer = resolvedPlayer || getPlayer(targetId);
-            if (!activePlayer) return false;
+            if (!activePlayer) {
+                waitAttempts++;
+                if (waitAttempts >= MAX_WAIT_ATTEMPTS) {
+                    clearPollInterval();
+                    return true;
+                }
+                return false;
+            }
 
             if (isAdPlaying(activePlayer)) return false;
 
             const activeId = activePlayer.getVideoData?.()?.video_id;
             if (targetId && activeId !== targetId) {
+                waitAttempts++;
+                if (waitAttempts >= MAX_WAIT_ATTEMPTS) {
+                    clearPollInterval();
+                    log(`Timed out waiting for player to load target video ${targetId}.`);
+                    return true;
+                }
                 return false;
             }
 
@@ -2074,9 +2141,6 @@
 
     // Detect real user clicks on CC button or any player menu item that changes caption state
     if (CONFIG.RESPECT_MANUAL_OVERRIDE) {
-        let clickCheckTimer = null;
-        let pendingClickSnapshot = null;
-
         document.addEventListener('click', (e) => {
             if (!e.isTrusted) return;
             if (!isCaptionContextActive()) return;
@@ -2099,11 +2163,13 @@
                 return;
             }
 
-            // Exclude volume controls, playback toggles, and non-caption player chrome from snapshot checks
+            // Exclude volume controls, playback toggles, end-screen navigation cards, and non-caption player chrome from snapshot checks
             if (e.target?.tagName === 'VIDEO' ||
-                e.target?.closest?.('.ytp-mute-button, .ytp-volume-panel, .ytp-volume-slider, .ytp-volume-control, .ytp-play-button, .ytp-progress-bar, .ytp-fullscreen-button, .ytp-size-button, .ytp-miniplayer-button, .ytp-next-button, .ytp-prev-button')) {
+                e.target?.closest?.('.ytp-mute-button, .ytp-volume-panel, .ytp-volume-slider, .ytp-volume-control, .ytp-play-button, .ytp-progress-bar, .ytp-fullscreen-button, .ytp-size-button, .ytp-miniplayer-button, .ytp-next-button, .ytp-prev-button, .ytp-ce-element, .ytp-videowall-still, .ytp-autonav-endscreen-upnext-container')) {
                 return;
             }
+
+            const isSettingsMenuItem = Boolean(e.target?.closest?.('.ytp-settings-menu .ytp-menuitem'));
 
             // Class-independent settings check: any trusted click inside the player that alters caption or audio state
             if (!pendingClickSnapshot || pendingClickSnapshot.player !== clickedPlayer || pendingClickSnapshot.videoId !== videoId) {
@@ -2112,8 +2178,11 @@
                     player: clickedPlayer,
                     videoId,
                     prevState: getCaptionStateSnapshot(clickedPlayer),
-                    prevAudio: audioTrack?.id || audioTrack?.languageCode || ''
+                    prevAudio: audioTrack?.id || audioTrack?.languageCode || '',
+                    isSettingsMenuItem
                 };
+            } else if (isSettingsMenuItem) {
+                pendingClickSnapshot.isSettingsMenuItem = true;
             }
 
             if (clickCheckTimer) {
@@ -2125,6 +2194,10 @@
                 clickCheckTimer = null;
                 pendingClickSnapshot = null;
                 if (!snap || isScriptApplying || isVolumeOrMuteChanging || isAudioTrackChanging) return;
+                if (!snap.player?.isConnected) return;
+                const currentVideoId = snap.player.getVideoData?.()?.video_id;
+                if (!currentVideoId || currentVideoId !== snap.videoId) return;
+                if (mountTimer && snap.videoId === processedVideoId && !snap.isSettingsMenuItem) return;
 
                 const nextAudioTrack = snap.player?.getAudioTrack?.();
                 const nextAudio = nextAudioTrack?.id || nextAudioTrack?.languageCode || '';
@@ -2134,10 +2207,14 @@
                 }
                 const nextState = getCaptionStateSnapshot(snap.player);
                 if (snap.prevState && nextState && snap.prevState !== nextState) {
+                    if (matchesExpectedTarget(snap.player, snap.videoId)) {
+                        lastKnownCaptionState = nextState;
+                        return;
+                    }
                     smartMuteTurnedCaptionsOn = false;
                     markManualOverride(snap.videoId);
                 }
-            }, 100);
+            }, 250);
         }, true);
 
         // Detect real user pressing 'c' shortcut to toggle captions
@@ -2145,7 +2222,7 @@
             if (!e.isTrusted || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return;
             if (e.key.toLowerCase() !== 'c') return;
 
-            const el = e.target;
+            const el = e.composedPath?.()?.[0] || e.target;
             if (el && (el.isContentEditable || el.matches?.('input, textarea, select'))) {
                 return;
             }
@@ -2165,15 +2242,23 @@
     function handleVolumeOrMuteChange(eventData, sourcePlayer = null) {
         if (!CONFIG.SMART_MUTE || !isCaptionContextActive() || isShortsDisabled()) return;
 
-        const player = (sourcePlayer && sourcePlayer.isConnected) ? sourcePlayer : getPlayer(getTargetVideoId());
+        const targetId = getTargetVideoId();
+        const activePlayer = getPlayer(targetId);
+        const player = (sourcePlayer && sourcePlayer.isConnected) ? sourcePlayer : activePlayer;
         if (!player) return;
 
+        if (activePlayer && player !== activePlayer) return;
+
         const videoId = player.getVideoData?.()?.video_id;
-        if (!videoId) return;
+        if (!videoId || (targetId && videoId !== targetId)) return;
 
         let isMuted;
         if (eventData && typeof eventData.muted === 'boolean') {
-            isMuted = eventData.muted || eventData.volume === 0;
+            if (typeof eventData.volume === 'number') {
+                isMuted = eventData.muted || eventData.volume === 0;
+            } else {
+                isMuted = eventData.muted || isPlayerMuted(player);
+            }
         } else {
             isMuted = isPlayerMuted(player);
         }
@@ -2224,6 +2309,8 @@
         const targetId = getTargetVideoId();
         const expectedVideoId = player?.getVideoData?.()?.video_id || '';
         if (!expectedVideoId || (targetId && expectedVideoId !== targetId)) return;
+        if (processedVideoId && expectedVideoId !== processedVideoId) return;
+        if (lastTargetVideoId && expectedVideoId !== lastTargetVideoId) return;
 
         const currentAudio = player?.getAudioTrack?.();
         const trackId = currentAudio?.id || currentAudio?.languageCode || eventData?.id || eventData?.languageCode || '';
@@ -2287,15 +2374,15 @@
         // Detect audio track switch via onApiChange
         const currentAudio = player?.getAudioTrack?.();
         const trackId = currentAudio?.id || currentAudio?.languageCode || '';
-        if (trackId && lastAudioTrackId && trackId !== lastAudioTrackId) {
+        if (videoId === processedVideoId && trackId && lastAudioTrackId && trackId !== lastAudioTrackId) {
             handleAudioTrackChange(player, currentAudio);
             return;
         }
 
         if (!CONFIG.RESPECT_MANUAL_OVERRIDE || videoId !== processedVideoId || videoId === manualOverrideVideoId) return;
 
-        // Ignore async caption auto-restore while turnOffCaptions' re-verify timer is pending
-        if (mountTimer && expectedCaptionTarget?.mode === 'off' && expectedCaptionTarget.videoId === videoId) {
+        // Ignore async caption state changes while mount/re-verify timer is pending for this video
+        if (mountTimer && videoId === processedVideoId) {
             return;
         }
 
