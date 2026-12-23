@@ -1668,7 +1668,7 @@
                 if (ccVerifyTimer) clearTimeout(ccVerifyTimer);
                 ccVerifyTimer = setTimeout(() => {
                     ccVerifyTimer = null;
-                    if (!player.isConnected) return;
+                    if (!player.isConnected || isAdPlaying(player)) return;
                     if (activeVideoId && player.getVideoData?.()?.video_id !== activeVideoId) return;
                     if (CONFIG.RESPECT_MANUAL_OVERRIDE && activeVideoId && activeVideoId === manualOverrideVideoId) return;
                     const btn = getCCButton(player);
@@ -1696,7 +1696,7 @@
         if (activeVideoId && !immediate) {
             mountTimer = setTimeout(() => {
                 mountTimer = null;
-                if (!player.isConnected) return;
+                if (!player.isConnected || isAdPlaying(player)) return;
                 if (player.getVideoData?.()?.video_id !== activeVideoId) return;
                 if (CONFIG.RESPECT_MANUAL_OVERRIDE && activeVideoId === manualOverrideVideoId) return;
                 executeTurnOff(player, activeVideoId);
@@ -1714,7 +1714,7 @@
         };
 
         const apply = () => {
-            if (!player.isConnected) return;
+            if (!player.isConnected || isAdPlaying(player)) return;
             if (activeVideoId && player.getVideoData?.()?.video_id !== activeVideoId) return;
             if (CONFIG.RESPECT_MANUAL_OVERRIDE && activeVideoId && activeVideoId === manualOverrideVideoId) return;
 
@@ -1769,7 +1769,7 @@
                         if (ccVerifyTimer) clearTimeout(ccVerifyTimer);
                         ccVerifyTimer = setTimeout(() => {
                             ccVerifyTimer = null;
-                            if (!player.isConnected) return;
+                            if (!player.isConnected || isAdPlaying(player)) return;
                             if (activeVideoId && player.getVideoData?.()?.video_id !== activeVideoId) return;
                             if (CONFIG.RESPECT_MANUAL_OVERRIDE && activeVideoId && activeVideoId === manualOverrideVideoId) return;
                             const btn = getCCButton(player);
@@ -1999,6 +1999,12 @@
 
         // 6. Fall back to Auto-Translate if configured
         const baseTrack = CONFIG.AUTO_TRANSLATE_TARGET ? pickBestBaseTrackForTranslation(tracks) : null;
+        if (baseTrack && matchesLanguage(baseTrack, CONFIG.AUTO_TRANSLATE_TARGET)) {
+            log(`Base track [${baseTrack.languageCode}] already matches auto-translate target [${CONFIG.AUTO_TRANSLATE_TARGET}]. Activating directly.`);
+            smartMuteTurnedCaptionsOn = smartMuteBypassedDisable;
+            applyCaptionsWithMount(player, baseTrack, null, playerVideoId, immediate);
+            return true;
+        }
         const translationObj = baseTrack ? getTranslationLanguageObject(player, playerVideoId, CONFIG.AUTO_TRANSLATE_TARGET) : null;
 
         if (baseTrack && translationObj) {
@@ -2231,6 +2237,7 @@
 
             const targetId = getTargetVideoId();
             const player = getPlayer(targetId);
+            if (player && isAdPlaying(player)) return;
             const videoId = player?.getVideoData?.()?.video_id || targetId;
             if (videoId) {
                 smartMuteTurnedCaptionsOn = false;
@@ -2367,7 +2374,7 @@
     }
 
     function handlePlayerApiChange(player) {
-        if (isScriptApplying || isVolumeOrMuteChanging || isAudioTrackChanging || !isCaptionContextActive()) return;
+        if (isScriptApplying || isVolumeOrMuteChanging || isAudioTrackChanging || !isCaptionContextActive() || isAdPlaying(player)) return;
         const videoId = player?.getVideoData?.()?.video_id;
         if (!videoId) return;
 
