@@ -2129,7 +2129,12 @@
     function runCaptionCheck() {
         scheduleDebounceTimer = null;
 
-        if (!isCaptionContextActive()) return;
+        if (!isCaptionContextActive()) {
+            cachedPlayerResponse = null;
+            cachedPlayerResponseId = '';
+            cachedPlayerRef = null;
+            return;
+        }
         if (location.pathname.startsWith('/embed') && !CONFIG.ENABLE_ON_EMBEDS) return;
 
         const targetId = getTargetVideoId();
