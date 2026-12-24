@@ -1,0 +1,2 @@
+- Verify `.user.js` edits with `biome check` (or `eslint`).
+- Prefer `rg` (always pass a path, e.g. `rg -n "pattern" .`), `fd`, `jq`, and `yq` over PowerShell cmdlets or regex edits.

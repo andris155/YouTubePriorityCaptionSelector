@@ -1694,7 +1694,10 @@
                 if (ccVerifyTimer) clearTimeout(ccVerifyTimer);
                 ccVerifyTimer = setTimeout(() => {
                     ccVerifyTimer = null;
-                    if (!player.isConnected) return;
+                    if (!player.isConnected) {
+                        deferUntilAdEnds(player, activeVideoId);
+                        return;
+                    }
                     if (isAdPlaying(player)) {
                         deferUntilAdEnds(player, activeVideoId);
                         return;
@@ -1731,7 +1734,10 @@
         if (activeVideoId && !immediate) {
             mountTimer = setTimeout(() => {
                 mountTimer = null;
-                if (!player.isConnected) return;
+                if (!player.isConnected) {
+                    deferUntilAdEnds(player, activeVideoId);
+                    return;
+                }
                 if (isAdPlaying(player)) {
                     deferUntilAdEnds(player, activeVideoId);
                     return;
@@ -1753,7 +1759,10 @@
         };
 
         const apply = () => {
-            if (!player.isConnected) return;
+            if (!player.isConnected) {
+                deferUntilAdEnds(player, activeVideoId);
+                return;
+            }
             if (isAdPlaying(player)) {
                 deferUntilAdEnds(player, activeVideoId);
                 return;
@@ -1816,7 +1825,10 @@
                         if (ccVerifyTimer) clearTimeout(ccVerifyTimer);
                         ccVerifyTimer = setTimeout(() => {
                             ccVerifyTimer = null;
-                            if (!player.isConnected) return;
+                            if (!player.isConnected) {
+                                deferUntilAdEnds(player, activeVideoId);
+                                return;
+                            }
                             if (isAdPlaying(player)) {
                                 deferUntilAdEnds(player, activeVideoId);
                                 return;
@@ -2044,7 +2056,9 @@
                 (!Array.isArray(response.captions.playerCaptionsTracklistRenderer.captionTracks) ||
                  response.captions.playerCaptionsTracklistRenderer.captionTracks.length === 0)
             );
-            if (!hasExplicitEmptyTracks && pollAttempts < 4) {
+            const isLive = Boolean(response?.videoDetails?.isLive || response?.videoDetails?.isLiveContent);
+            const waitLimit = isLive ? Math.max(8, CONFIG.MAX_ATTEMPTS - 1) : 8;
+            if (!hasExplicitEmptyTracks && pollAttempts < waitLimit) {
                 return false;
             }
             if (hasNoCaptionsAvailable(player, playerVideoId, tracks)) {
@@ -2286,7 +2300,17 @@
                 return;
             }
 
-            const isSettingsMenuItem = Boolean(e.target?.closest?.('.ytp-settings-menu .ytp-menuitem'));
+            const menuItem = e.target?.closest?.('.ytp-settings-menu .ytp-menuitem');
+            const isSubmenuOpener = Boolean(menuItem && menuItem.getAttribute('aria-haspopup') === 'true');
+            const isRadioItem = Boolean(menuItem && menuItem.getAttribute('role') === 'menuitemradio');
+            const menuItemText = isRadioItem ? (menuItem.textContent || '').trim() : '';
+            const isQualityOrSpeedOption = Boolean(
+                isRadioItem && (
+                    /^\d{3,4}p(?:\d{2})?(?:\s*(?:HD|4K|8K|Premium))?$/i.test(menuItemText) ||
+                    /^\d+(?:[.,]\d+)?(?:\s*x)?$/i.test(menuItemText)
+                )
+            );
+            const isSettingsMenuItem = Boolean(menuItem && !isSubmenuOpener && !isQualityOrSpeedOption);
 
             // Class-independent settings check: any trusted click inside the player that alters caption or audio state
             if (!pendingClickSnapshot || pendingClickSnapshot.player !== clickedPlayer || pendingClickSnapshot.videoId !== videoId) {
