@@ -1758,6 +1758,41 @@
             ...(track.kind ? { kind: track.kind } : {})
         };
 
+        const getTrackMatches = () => {
+            try {
+                const currentTrack = player.getOption?.('captions', 'track');
+                const currentTrans = player.getOption?.('captions', 'translationLanguage');
+                const currentTransLang = currentTrans?.languageCode || currentTrack?.translationLanguage?.languageCode || '';
+                return Boolean(
+                    currentTrack?.languageCode === trackPayload.languageCode &&
+                    (currentTrack?.vssId || '') === (trackPayload.vssId || '') &&
+                    (currentTrack?.kind || '') === (trackPayload.kind || '') &&
+                    currentTransLang === (translationObj?.languageCode || '')
+                );
+            } catch {
+                return false;
+            }
+        };
+
+        const setTrackOption = () => {
+            try {
+                const tracklist = player.getOption?.('captions', 'tracklist');
+                if (!Array.isArray(tracklist) || !tracklist.length) {
+                    player.loadModule?.('captions');
+                }
+            } catch {}
+
+            try {
+                if (translationObj) {
+                    player.setOption('captions', 'track', { ...trackPayload, translationLanguage: translationObj });
+                    player.setOption('captions', 'translationLanguage', translationObj);
+                } else {
+                    player.setOption('captions', 'translationLanguage', {});
+                    player.setOption('captions', 'track', trackPayload);
+                }
+            } catch {}
+        };
+
         const apply = () => {
             if (!player.isConnected) {
                 deferUntilAdEnds(player, activeVideoId);
@@ -1779,15 +1814,8 @@
                 const ccButton = getCCButton(player);
                 let alreadyActive = false;
                 try {
-                    const currentTrack = player.getOption?.('captions', 'track');
-                    const currentTrans = player.getOption?.('captions', 'translationLanguage');
-                    const currentTransLang = currentTrans?.languageCode || currentTrack?.translationLanguage?.languageCode || '';
-                    const trackMatches = currentTrack?.languageCode === trackPayload.languageCode &&
-                        (currentTrack?.vssId || '') === (trackPayload.vssId || '') &&
-                        (currentTrack?.kind || '') === (trackPayload.kind || '') &&
-                        currentTransLang === (translationObj?.languageCode || '');
                     const ccPressed = Boolean(ccButton && ccButton.getAttribute('aria-pressed') === 'true');
-                    alreadyActive = trackMatches && ccPressed;
+                    alreadyActive = getTrackMatches() && ccPressed;
                 } catch {}
 
                 const vid = activeVideoId || player?.getVideoData?.()?.video_id || '';
@@ -1801,15 +1829,7 @@
                 } : null;
 
                 if (!alreadyActive) {
-                    try {
-                        if (translationObj) {
-                            player.setOption('captions', 'track', { ...trackPayload, translationLanguage: translationObj });
-                            player.setOption('captions', 'translationLanguage', translationObj);
-                        } else {
-                            player.setOption('captions', 'translationLanguage', {});
-                            player.setOption('captions', 'track', trackPayload);
-                        }
-                    } catch {}
+                    setTrackOption();
 
                     let apiToggledOn = false;
                     if (typeof player.toggleSubtitlesOn === 'function') {
@@ -1819,45 +1839,50 @@
                         } catch {}
                     }
 
-                    // Defer CC button fallback click so an async aria-pressed update after
-                    // setOption/toggleSubtitlesOn does not cause an accidental toggle back OFF.
-                    if (ccButton && ccButton.getAttribute('aria-pressed') !== 'true') {
-                        if (ccVerifyTimer) clearTimeout(ccVerifyTimer);
-                        ccVerifyTimer = setTimeout(() => {
-                            ccVerifyTimer = null;
-                            if (!player.isConnected) {
-                                deferUntilAdEnds(player, activeVideoId);
-                                return;
-                            }
-                            if (isAdPlaying(player)) {
-                                deferUntilAdEnds(player, activeVideoId);
-                                return;
-                            }
-                            if (activeVideoId && player.getVideoData?.()?.video_id !== activeVideoId) return;
-                            if (CONFIG.RESPECT_MANUAL_OVERRIDE && activeVideoId && activeVideoId === manualOverrideVideoId) return;
-                            const btn = getCCButton(player);
-                            let trackAlreadyApplied = false;
+                    // Verify asynchronously that both the track and CC state stuck.
+                    // Re-apply track options if YouTube dropped/ignored them during init,
+                    // and defer CC button fallback click so an async aria-pressed update
+                    // does not cause an accidental toggle back OFF.
+                    if (ccVerifyTimer) clearTimeout(ccVerifyTimer);
+                    ccVerifyTimer = setTimeout(() => {
+                        ccVerifyTimer = null;
+                        if (!player.isConnected) {
+                            deferUntilAdEnds(player, activeVideoId);
+                            return;
+                        }
+                        if (isAdPlaying(player)) {
+                            deferUntilAdEnds(player, activeVideoId);
+                            return;
+                        }
+                        if (activeVideoId && player.getVideoData?.()?.video_id !== activeVideoId) return;
+                        if (CONFIG.RESPECT_MANUAL_OVERRIDE && activeVideoId && activeVideoId === manualOverrideVideoId) return;
+                        const btn = getCCButton(player);
+                        const trackAlreadyApplied = getTrackMatches();
+                        const needsTrackRetry = !trackAlreadyApplied;
+                        const needsButtonClick = Boolean(btn && btn.getAttribute('aria-pressed') !== 'true' && (!trackAlreadyApplied || !apiToggledOn));
+                        if (needsTrackRetry || needsButtonClick) {
+                            isScriptApplying = true;
                             try {
-                                const currentTrack = player.getOption?.('captions', 'track');
-                                const currentTrans = player.getOption?.('captions', 'translationLanguage');
-                                const currentTransLang = currentTrans?.languageCode || currentTrack?.translationLanguage?.languageCode || '';
-                                trackAlreadyApplied = Boolean(
-                                    currentTrack?.languageCode === trackPayload.languageCode &&
-                                    (currentTrack?.vssId || '') === (trackPayload.vssId || '') &&
-                                    (currentTrack?.kind || '') === (trackPayload.kind || '') &&
-                                    currentTransLang === (translationObj?.languageCode || '')
-                                );
-                            } catch {}
-                            if (btn && btn.getAttribute('aria-pressed') !== 'true' && (!trackAlreadyApplied || !apiToggledOn)) {
-                                isScriptApplying = true;
-                                try {
-                                    btn.click();
-                                } finally {
-                                    endScriptApply(player);
+                                let retriedApiOn = false;
+                                if (needsTrackRetry) {
+                                    setTrackOption();
+                                    if (typeof player.toggleSubtitlesOn === 'function') {
+                                        try {
+                                            player.toggleSubtitlesOn();
+                                            retriedApiOn = true;
+                                        } catch {}
+                                    }
                                 }
+                                if (needsButtonClick && !retriedApiOn) {
+                                    btn.click();
+                                }
+                            } finally {
+                                endScriptApply(player);
                             }
-                        }, 200);
-                    }
+                        } else {
+                            lastKnownCaptionState = getCaptionStateSnapshot(player, btn);
+                        }
+                    }, 200);
                 }
                 lastKnownCaptionState = getCaptionStateSnapshot(player, ccButton);
             } finally {
@@ -2428,21 +2453,22 @@
         log(`Mute/Volume state changed to ${isMuted ? 'MUTED' : 'UNMUTED'}. Re-evaluating captions.`);
 
         isVolumeOrMuteChanging = true;
+        const isImmediate = !mountTimer;
         let applied = true;
         try {
             if (isMuted) {
                 smartMuteTurnedCaptionsOn = false;
                 processedVideoId = '';
-                applied = applyCaptionPreference(player, true, isMuted);
+                applied = applyCaptionPreference(player, isImmediate, isMuted);
             } else {
                 if (smartMuteTurnedCaptionsOn) {
                     smartMuteTurnedCaptionsOn = false;
                     processedVideoId = videoId;
                     log(`Unmuted: restoring captions to OFF (activated by Smart Mute).`);
-                    turnOffCaptions(player, videoId, true);
+                    turnOffCaptions(player, videoId, isImmediate);
                 } else {
                     processedVideoId = '';
-                    applied = applyCaptionPreference(player, true, isMuted);
+                    applied = applyCaptionPreference(player, isImmediate, isMuted);
                 }
             }
         } finally {
@@ -2518,7 +2544,7 @@
                     }
                 }, 200);
             }
-        }, 150);
+        }, CONFIG.CHANGE_DELAY);
     }
 
     function handlePlayerApiChange(player) {
