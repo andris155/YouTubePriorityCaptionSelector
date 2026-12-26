@@ -1113,6 +1113,9 @@
     let cachedPlayerResponse = null;
     let cachedPlayerResponseId = '';
     let cachedPlayerRef = null;
+    let lastAdKey = '';
+    let lastAdApplyCount = 0;
+    let lastAdApplyTime = 0;
     const hookedPlayers = new WeakSet();
 
     function log(...args) {
@@ -1182,6 +1185,9 @@
         cachedPlayerResponse = null;
         cachedPlayerResponseId = '';
         cachedPlayerRef = null;
+        lastAdKey = '';
+        lastAdApplyCount = 0;
+        lastAdApplyTime = 0;
     }
 
     function isWatchPage() {
@@ -1536,22 +1542,50 @@
     }
 
     function getAvailableTracks(player, currentVideoId) {
-        let tracks = [];
+        let apiTracks = [];
 
         try {
-            tracks = player.getOption?.('captions', 'tracklist') || [];
-            if (!tracks.length) {
+            apiTracks = player.getOption?.('captions', 'tracklist') || [];
+            if (!apiTracks.length) {
                 player.loadModule?.('captions');
-                tracks = player.getOption?.('captions', 'tracklist') || [];
+                apiTracks = player.getOption?.('captions', 'tracklist') || [];
             }
         } catch {}
 
-        if (!tracks.length) {
-            const response = getFreshPlayerResponse(player, currentVideoId);
-            tracks = response?.captions?.playerCaptionsTracklistRenderer?.captionTracks || [];
+        const response = getFreshPlayerResponse(player, currentVideoId);
+        const responseTracks = response?.captions?.playerCaptionsTracklistRenderer?.captionTracks;
+
+        if (Array.isArray(responseTracks) && responseTracks.length > 0) {
+            if (Array.isArray(apiTracks) && apiTracks.length > 0) {
+                // Guard against stale tracklist from the previous video during SPA navigation.
+                const respKeys = new Set(responseTracks.map(t => `${t.languageCode || ''}|${t.vssId || ''}|${t.kind || ''}`));
+                const matchesResponse = apiTracks.every(t => respKeys.has(`${t.languageCode || ''}|${t.vssId || ''}|${t.kind || ''}`));
+                if (matchesResponse) {
+                    return apiTracks;
+                }
+            }
+            return responseTracks;
         }
 
-        return Array.isArray(tracks) ? tracks : [];
+        return Array.isArray(apiTracks) ? apiTracks : [];
+    }
+
+    function hasFreshApiTracklist(player, currentVideoId) {
+        let apiTracks = [];
+        try {
+            apiTracks = player.getOption?.('captions', 'tracklist') || [];
+        } catch {
+            return false;
+        }
+        if (!Array.isArray(apiTracks) || !apiTracks.length) return false;
+
+        const response = getFreshPlayerResponse(player, currentVideoId);
+        const responseTracks = response?.captions?.playerCaptionsTracklistRenderer?.captionTracks;
+        if (Array.isArray(responseTracks) && responseTracks.length > 0) {
+            const respKeys = new Set(responseTracks.map(t => `${t.languageCode || ''}|${t.vssId || ''}|${t.kind || ''}`));
+            return apiTracks.every(t => respKeys.has(`${t.languageCode || ''}|${t.vssId || ''}|${t.kind || ''}`));
+        }
+        return true;
     }
 
     function getTranslationLanguageObject(player, currentVideoId, targetLang) {
@@ -1758,6 +1792,42 @@
             ...(track.kind ? { kind: track.kind } : {})
         };
 
+        const getTrackMatches = () => {
+            try {
+                const currentTrack = player.getOption?.('captions', 'track');
+                const currentTrans = player.getOption?.('captions', 'translationLanguage');
+                const currentTransLang = currentTrans?.languageCode || currentTrack?.translationLanguage?.languageCode || '';
+                const vssMatches = !trackPayload.vssId || !currentTrack?.vssId || currentTrack.vssId === trackPayload.vssId;
+                return Boolean(
+                    currentTrack?.languageCode === trackPayload.languageCode &&
+                    vssMatches &&
+                    (currentTrack?.kind || '') === (trackPayload.kind || '') &&
+                    currentTransLang === (translationObj?.languageCode || '')
+                );
+            } catch {
+                return false;
+            }
+        };
+
+        const setTrackOption = () => {
+            try {
+                const tracklist = player.getOption?.('captions', 'tracklist');
+                if (!Array.isArray(tracklist) || !tracklist.length) {
+                    player.loadModule?.('captions');
+                }
+            } catch {}
+
+            try {
+                if (translationObj) {
+                    player.setOption('captions', 'track', { ...trackPayload, translationLanguage: translationObj });
+                    player.setOption('captions', 'translationLanguage', translationObj);
+                } else {
+                    player.setOption('captions', 'translationLanguage', {});
+                    player.setOption('captions', 'track', trackPayload);
+                }
+            } catch {}
+        };
+
         const apply = () => {
             if (!player.isConnected) {
                 deferUntilAdEnds(player, activeVideoId);
@@ -1779,15 +1849,8 @@
                 const ccButton = getCCButton(player);
                 let alreadyActive = false;
                 try {
-                    const currentTrack = player.getOption?.('captions', 'track');
-                    const currentTrans = player.getOption?.('captions', 'translationLanguage');
-                    const currentTransLang = currentTrans?.languageCode || currentTrack?.translationLanguage?.languageCode || '';
-                    const trackMatches = currentTrack?.languageCode === trackPayload.languageCode &&
-                        (currentTrack?.vssId || '') === (trackPayload.vssId || '') &&
-                        (currentTrack?.kind || '') === (trackPayload.kind || '') &&
-                        currentTransLang === (translationObj?.languageCode || '');
                     const ccPressed = Boolean(ccButton && ccButton.getAttribute('aria-pressed') === 'true');
-                    alreadyActive = trackMatches && ccPressed;
+                    alreadyActive = getTrackMatches() && ccPressed;
                 } catch {}
 
                 const vid = activeVideoId || player?.getVideoData?.()?.video_id || '';
@@ -1801,15 +1864,7 @@
                 } : null;
 
                 if (!alreadyActive) {
-                    try {
-                        if (translationObj) {
-                            player.setOption('captions', 'track', { ...trackPayload, translationLanguage: translationObj });
-                            player.setOption('captions', 'translationLanguage', translationObj);
-                        } else {
-                            player.setOption('captions', 'translationLanguage', {});
-                            player.setOption('captions', 'track', trackPayload);
-                        }
-                    } catch {}
+                    setTrackOption();
 
                     let apiToggledOn = false;
                     if (typeof player.toggleSubtitlesOn === 'function') {
@@ -1819,45 +1874,51 @@
                         } catch {}
                     }
 
-                    // Defer CC button fallback click so an async aria-pressed update after
-                    // setOption/toggleSubtitlesOn does not cause an accidental toggle back OFF.
-                    if (ccButton && ccButton.getAttribute('aria-pressed') !== 'true') {
-                        if (ccVerifyTimer) clearTimeout(ccVerifyTimer);
-                        ccVerifyTimer = setTimeout(() => {
-                            ccVerifyTimer = null;
-                            if (!player.isConnected) {
-                                deferUntilAdEnds(player, activeVideoId);
-                                return;
-                            }
-                            if (isAdPlaying(player)) {
-                                deferUntilAdEnds(player, activeVideoId);
-                                return;
-                            }
-                            if (activeVideoId && player.getVideoData?.()?.video_id !== activeVideoId) return;
-                            if (CONFIG.RESPECT_MANUAL_OVERRIDE && activeVideoId && activeVideoId === manualOverrideVideoId) return;
-                            const btn = getCCButton(player);
-                            let trackAlreadyApplied = false;
+                    // Single deferred verification check so YouTube has time to apply asynchronously.
+                    // Retries once if the track or CC state was dropped during init, without
+                    // repeatedly re-selecting captions.
+                    if (ccVerifyTimer) clearTimeout(ccVerifyTimer);
+                    ccVerifyTimer = setTimeout(() => {
+                        ccVerifyTimer = null;
+                        if (!player.isConnected) {
+                            deferUntilAdEnds(player, activeVideoId);
+                            return;
+                        }
+                        if (isAdPlaying(player)) {
+                            deferUntilAdEnds(player, activeVideoId);
+                            return;
+                        }
+                        if (activeVideoId && player.getVideoData?.()?.video_id !== activeVideoId) return;
+                        if (CONFIG.RESPECT_MANUAL_OVERRIDE && activeVideoId && activeVideoId === manualOverrideVideoId) return;
+
+                        const btn = getCCButton(player);
+                        const trackAlreadyApplied = getTrackMatches();
+                        const needsTrackRetry = !trackAlreadyApplied;
+                        const needsButtonClick = Boolean(btn && btn.getAttribute('aria-pressed') !== 'true' && (!trackAlreadyApplied || !apiToggledOn));
+
+                        if (needsTrackRetry || needsButtonClick) {
+                            isScriptApplying = true;
                             try {
-                                const currentTrack = player.getOption?.('captions', 'track');
-                                const currentTrans = player.getOption?.('captions', 'translationLanguage');
-                                const currentTransLang = currentTrans?.languageCode || currentTrack?.translationLanguage?.languageCode || '';
-                                trackAlreadyApplied = Boolean(
-                                    currentTrack?.languageCode === trackPayload.languageCode &&
-                                    (currentTrack?.vssId || '') === (trackPayload.vssId || '') &&
-                                    (currentTrack?.kind || '') === (trackPayload.kind || '') &&
-                                    currentTransLang === (translationObj?.languageCode || '')
-                                );
-                            } catch {}
-                            if (btn && btn.getAttribute('aria-pressed') !== 'true' && (!trackAlreadyApplied || !apiToggledOn)) {
-                                isScriptApplying = true;
-                                try {
-                                    btn.click();
-                                } finally {
-                                    endScriptApply(player);
+                                let retriedApiOn = false;
+                                if (needsTrackRetry) {
+                                    setTrackOption();
+                                    if (typeof player.toggleSubtitlesOn === 'function') {
+                                        try {
+                                            player.toggleSubtitlesOn();
+                                            retriedApiOn = true;
+                                        } catch {}
+                                    }
                                 }
+                                if (needsButtonClick && !retriedApiOn) {
+                                    btn.click();
+                                }
+                            } finally {
+                                endScriptApply(player);
                             }
-                        }, 200);
-                    }
+                        } else {
+                            lastKnownCaptionState = getCaptionStateSnapshot(player, btn);
+                        }
+                    }, 350);
                 }
                 lastKnownCaptionState = getCaptionStateSnapshot(player, ccButton);
             } finally {
@@ -1956,6 +2017,128 @@
         );
     }
 
+    function getAdTranslationLanguageObject(player, targetLang) {
+        const normalizedTarget = typeof targetLang === 'string' ? targetLang.trim().toLowerCase() : '';
+        if (!normalizedTarget) return null;
+
+        let translationLangs = [];
+        try {
+            translationLangs = player.getOption?.('captions', 'translationLanguages') || [];
+        } catch {}
+
+        if (!Array.isArray(translationLangs) || !translationLangs.length) return null;
+
+        const match = translationLangs.find(tl => tl.languageCode?.toLowerCase() === normalizedTarget) ||
+                      translationLangs.find(tl => tl.languageCode?.toLowerCase().startsWith(`${normalizedTarget}-`));
+        if (!match) return null;
+
+        const name = match.languageName?.runs?.[0]?.text ||
+                     match.languageName?.simpleText ||
+                     (typeof match.languageName === 'string' ? match.languageName : match.languageCode);
+
+        return {
+            languageCode: match.languageCode,
+            languageName: name
+        };
+    }
+
+    function applyAdCaptionPreference(player) {
+        if (!player || typeof player.getOption !== 'function' || !isAdPlaying(player)) return false;
+
+        let tracks = [];
+        try {
+            tracks = player.getOption?.('captions', 'tracklist') || [];
+            if (!tracks.length) {
+                player.loadModule?.('captions');
+                tracks = player.getOption?.('captions', 'tracklist') || [];
+            }
+        } catch {}
+
+        if (!Array.isArray(tracks) || !tracks.length) return false;
+
+        let duration = '';
+        try {
+            const d = player.getDuration?.();
+            if (typeof d === 'number' && Number.isFinite(d)) {
+                duration = String(Math.round(d));
+            }
+        } catch {}
+        const trackKeys = tracks.map(t => `${t.languageCode || ''}|${t.vssId || ''}|${t.kind || ''}`).join(',');
+        const adKey = `${duration}:${trackKeys}`;
+
+        let targetTrack = selectPriorityTrack(tracks)?.track || null;
+        let translationObj = null;
+
+        if (!targetTrack && CONFIG.AUTO_TRANSLATE_TARGET) {
+            targetTrack = findMatchingTrack(tracks, { lang: CONFIG.AUTO_TRANSLATE_TARGET });
+            if (!targetTrack) {
+                const baseTrack = pickBestBaseTrackForTranslation(tracks);
+                translationObj = baseTrack ? getAdTranslationLanguageObject(player, CONFIG.AUTO_TRANSLATE_TARGET) : null;
+                if (baseTrack && translationObj) {
+                    targetTrack = baseTrack;
+                }
+            }
+        }
+
+        if (!targetTrack) {
+            lastAdKey = adKey;
+            lastAdApplyCount = 0;
+            lastAdApplyTime = 0;
+            return true;
+        }
+
+        const trackPayload = {
+            languageCode: targetTrack.languageCode,
+            ...(targetTrack.vssId ? { vssId: targetTrack.vssId } : {}),
+            ...(targetTrack.kind ? { kind: targetTrack.kind } : {})
+        };
+        const expectedTransLang = translationObj?.languageCode || '';
+        const now = Date.now();
+
+        if (adKey === lastAdKey) {
+            try {
+                const currentTrack = player.getOption?.('captions', 'track');
+                const currentTrans = player.getOption?.('captions', 'translationLanguage');
+                const currentTransLang = currentTrans?.languageCode || currentTrack?.translationLanguage?.languageCode || '';
+                const vssMatches = !trackPayload.vssId || !currentTrack?.vssId || currentTrack.vssId === trackPayload.vssId;
+                const alreadyMatches = Boolean(
+                    currentTrack?.languageCode === trackPayload.languageCode &&
+                    vssMatches &&
+                    (currentTrack?.kind || '') === (trackPayload.kind || '') &&
+                    currentTransLang === expectedTransLang
+                );
+                if (alreadyMatches) return true;
+            } catch {
+                return true;
+            }
+            if (lastAdApplyCount >= 3 || (now - lastAdApplyTime) < 600) {
+                return true;
+            }
+        } else {
+            lastAdKey = adKey;
+            lastAdApplyCount = 0;
+        }
+
+        lastAdApplyCount++;
+        lastAdApplyTime = now;
+
+        try {
+            if (translationObj) {
+                player.setOption('captions', 'track', { ...trackPayload, translationLanguage: translationObj });
+                player.setOption('captions', 'translationLanguage', translationObj);
+            } else {
+                player.setOption('captions', 'translationLanguage', {});
+                player.setOption('captions', 'track', trackPayload);
+            }
+            if (typeof player.toggleSubtitlesOn === 'function') {
+                player.toggleSubtitlesOn();
+            }
+            log(`Ad captions selected [${trackPayload.languageCode}${translationObj ? ` -> ${translationObj.languageCode}` : ''}]`);
+        } catch {}
+
+        return true;
+    }
+
     function applyCaptionPreference(player, immediate = false, muteStateOverride = null) {
         if (!player || typeof player.getOption !== 'function') return false;
 
@@ -2008,15 +2191,9 @@
         }
         let smartMuteBypassedDisable = false;
 
-        // Wait briefly for a matching playerResponse during SPA navigation so metadata-based
-        // rules (whitelist, blacklist, music, native language) don't run on stale/missing data.
-        const needsPlayerMetadata = Boolean(
-            CONFIG.CHANNEL_WHITELIST?.enabled ||
-            CONFIG.CHANNEL_BLACKLIST?.enabled ||
-            CONFIG.DISABLE_ON_MUSIC ||
-            CONFIG.NATIVE_LANG_AUTO_DISABLE?.enabled
-        );
-        if (needsPlayerMetadata && pollAttempts < 6 && !getFreshPlayerResponse(player, playerVideoId)) {
+        // Wait briefly for a matching playerResponse during SPA navigation so tracklist and
+        // metadata-based rules don't run on stale data from the previous video.
+        if (pollAttempts < 6 && !getFreshPlayerResponse(player, playerVideoId)) {
             return false;
         }
 
@@ -2068,6 +2245,17 @@
                 turnOffCaptions(player, playerVideoId, immediate);
                 return true;
             }
+            return false;
+        }
+
+        // Wait briefly for the player's live captions module tracklist to match this video.
+        // Without this, SPA navigation can fall back to playerResponse tracks and call
+        // setOption('captions', 'track', ...) before loadModule('captions') has finished.
+        if (!immediate && pollAttempts < 10 && !hasFreshApiTracklist(player, playerVideoId)) {
+            try {
+                player.loadModule?.('captions');
+            } catch {}
+            log(`Waiting for captions module tracklist for ${playerVideoId} (attempt ${pollAttempts})...`);
             return false;
         }
 
@@ -2183,7 +2371,17 @@
                 return false;
             }
 
-            if (isAdPlaying(activePlayer)) return false;
+            hookPlayerEvents(activePlayer);
+
+            if (isAdPlaying(activePlayer)) {
+                applyAdCaptionPreference(activePlayer);
+                return false;
+            }
+            if (lastAdKey) {
+                lastAdKey = '';
+                lastAdApplyCount = 0;
+                lastAdApplyTime = 0;
+            }
 
             const activeId = activePlayer.getVideoData?.()?.video_id;
             if (targetId && activeId !== targetId) {
@@ -2428,21 +2626,22 @@
         log(`Mute/Volume state changed to ${isMuted ? 'MUTED' : 'UNMUTED'}. Re-evaluating captions.`);
 
         isVolumeOrMuteChanging = true;
+        const isImmediate = !mountTimer && !ccVerifyTimer;
         let applied = true;
         try {
             if (isMuted) {
                 smartMuteTurnedCaptionsOn = false;
                 processedVideoId = '';
-                applied = applyCaptionPreference(player, true, isMuted);
+                applied = applyCaptionPreference(player, isImmediate, isMuted);
             } else {
                 if (smartMuteTurnedCaptionsOn) {
                     smartMuteTurnedCaptionsOn = false;
                     processedVideoId = videoId;
                     log(`Unmuted: restoring captions to OFF (activated by Smart Mute).`);
-                    turnOffCaptions(player, videoId, true);
+                    turnOffCaptions(player, videoId, isImmediate);
                 } else {
                     processedVideoId = '';
-                    applied = applyCaptionPreference(player, true, isMuted);
+                    applied = applyCaptionPreference(player, isImmediate, isMuted);
                 }
             }
         } finally {
@@ -2518,7 +2717,7 @@
                     }
                 }, 200);
             }
-        }, 150);
+        }, CONFIG.CHANGE_DELAY);
     }
 
     function handlePlayerApiChange(player) {
@@ -2541,7 +2740,7 @@
         if (!CONFIG.RESPECT_MANUAL_OVERRIDE || videoId !== processedVideoId || videoId === manualOverrideVideoId) return;
 
         // Ignore async caption state changes while mount/re-verify timer is pending for this video
-        if (mountTimer && videoId === processedVideoId) {
+        if ((mountTimer || ccVerifyTimer) && videoId === processedVideoId) {
             return;
         }
 
@@ -2567,8 +2766,24 @@
             player.addEventListener('onApiChange', () => handlePlayerApiChange(player));
             player.addEventListener('onStateChange', (state) => {
                 if (state === 1 && isCaptionContextActive()) {
+                    if (isAdPlaying(player)) {
+                        applyAdCaptionPreference(player);
+                        return;
+                    }
+                    const adEnded = Boolean(lastAdKey);
+                    if (adEnded) {
+                        lastAdKey = '';
+                        lastAdApplyCount = 0;
+                        lastAdApplyTime = 0;
+                    }
                     const videoId = player.getVideoData?.()?.video_id;
-                    if (videoId && videoId !== processedVideoId && !isAdPlaying(player)) {
+                    if (!videoId) return;
+                    if (adEnded && videoId === processedVideoId &&
+                        (!CONFIG.RESPECT_MANUAL_OVERRIDE || videoId !== manualOverrideVideoId) &&
+                        !matchesExpectedTarget(player, videoId)) {
+                        processedVideoId = '';
+                    }
+                    if (videoId !== processedVideoId) {
                         scheduleCaptionCheck();
                     }
                 }
