@@ -350,12 +350,13 @@
                 borderSubtle: dark ? '#2c2c2c' : '#e8eaed',
                 textMain: dark ? '#f1f1f1' : '#202124',
                 textMuted: dark ? '#aaaaaa' : '#5f6368',
-                btnPrimaryBg: dark ? '#3ea6ff' : '#065fd4',
-                btnPrimaryText: dark ? '#0f0f0f' : '#ffffff',
+                btnPrimaryBg: '#065fd4',
+                btnPrimaryText: dark ? '#f1f1f1' : '#ffffff',
                 btnSecBg: dark ? '#2b2b2b' : '#ffffff',
                 btnSecText: dark ? '#f1f1f1' : '#3c4043',
                 btnDangerText: dark ? '#ff6b6b' : '#d93025',
                 accentColor: dark ? '#3ea6ff' : '#065fd4',
+                switchOnBg: '#065fd4',
                 switchOffBg: dark ? '#444444' : '#cccccc'
             });
 
@@ -592,7 +593,7 @@
                 checkbox.checked = Boolean(getChecked());
 
                 const slider = createEl('span', 'position:absolute;cursor:pointer;inset:0;border-radius:24px;transition:.2s;');
-                slider.style.backgroundColor = checkbox.checked ? t.accentColor : t.switchOffBg;
+                slider.style.backgroundColor = checkbox.checked ? t.switchOnBg : t.switchOffBg;
 
                 const knob = createEl('span', 'position:absolute;height:18px;width:18px;left:3px;bottom:3px;background-color:white;border-radius:50%;transition:.2s;');
                 knob.style.transform = checkbox.checked ? 'translateX(20px)' : 'translateX(0)';
@@ -600,13 +601,13 @@
 
                 const syncVisual = () => {
                     checkbox.checked = Boolean(getChecked());
-                    slider.style.backgroundColor = checkbox.checked ? t.accentColor : t.switchOffBg;
+                    slider.style.backgroundColor = checkbox.checked ? t.switchOnBg : t.switchOffBg;
                     knob.style.transform = checkbox.checked ? 'translateX(20px)' : 'translateX(0)';
                 };
                 toggleSyncers.push(syncVisual);
 
                 checkbox.onchange = () => {
-                    slider.style.backgroundColor = checkbox.checked ? t.accentColor : t.switchOffBg;
+                    slider.style.backgroundColor = checkbox.checked ? t.switchOnBg : t.switchOffBg;
                     knob.style.transform = checkbox.checked ? 'translateX(20px)' : 'translateX(0)';
                     onChange(checkbox.checked);
                 };
