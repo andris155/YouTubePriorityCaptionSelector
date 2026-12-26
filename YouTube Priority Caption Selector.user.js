@@ -351,7 +351,7 @@
                 textMain: dark ? '#f1f1f1' : '#202124',
                 textMuted: dark ? '#aaaaaa' : '#5f6368',
                 btnPrimaryBg: dark ? '#3ea6ff' : '#065fd4',
-                btnPrimaryText: dark ? '#0f0f0f' : '#ffffff',
+                btnPrimaryText: '#ffffff',
                 btnSecBg: dark ? '#2b2b2b' : '#ffffff',
                 btnSecText: dark ? '#f1f1f1' : '#3c4043',
                 btnDangerText: dark ? '#ff6b6b' : '#d93025',
