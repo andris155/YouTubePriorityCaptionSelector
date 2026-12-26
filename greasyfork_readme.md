@@ -25,10 +25,12 @@ Includes a full in-page visual settings dashboard accessible right from your use
 * 📺 **Channel Whitelists & Blacklists:** Force captions always ON or always OFF for specific creators/channels (supports `@handles`, channel IDs, and channel names).
 * 🎵 **Shorts & Music Video Controls:** Optionally disable caption automation on official music videos, topic tracks, or YouTube Shorts.
 * 🖥️ **Fullscreen Modal Visibility:** The Settings dashboard works seamlessly in Fullscreen mode—mounting directly on top of the player without exiting fullscreen.
-* 🖱️ **Respects Manual Overrides:** If you manually click the CC button or change tracks in YouTube's player menu, the script steps aside for that video.
+* 🖱️ **Respects Manual Overrides:** If you manually click the CC button, press `C`, or change tracks in YouTube's player menu, the script steps aside for that video.
 * ⚙️ **In-Page Settings GUI:** Configure all priority rules, options, and channel filters without touching any code.
+* 💾 **Import & Export Settings:** Back up, restore, and share your configuration as a JSON file (`yt-caption-settings.json`) directly from the settings dashboard or the extension menu, with validation before applying.
+* 📺 **Embedded Player Support:** Optionally enable priority caption selection on embedded YouTube players (`/embed/*`) across external websites (on by default).
 * 🌓 **Auto Theme Support:** The settings interface automatically adapts to YouTube’s active Light or Dark appearance without OS conflicts.
-* ⚡ **Flicker-Free & Edge-Case Resilient:** Hooks directly into YouTube's player API and browser history cache (bfcache), cleanly handling Miniplayer, playlist embeds, channel trailers, pre-roll ads, and upcoming Premieres with zero player reload flickers.
+* ⚡ **Flicker-Free & Edge-Case Resilient:** Hooks directly into YouTube's player API and browser history cache (bfcache), reliably handling SPA navigation (waiting for fresh track lists with a deferred retry if an initial selection is dropped), Miniplayer, playlist embeds, channel trailers, and upcoming Premieres with zero player reload flickers.
 
 ---
 
@@ -39,8 +41,10 @@ Includes a full in-page visual settings dashboard accessible right from your use
 3. Click **`⚙️ Edit Caption Settings`**:
    * Drag or reorder rules with the **↑** and **↓** buttons.
    * Add or remove language codes.
-   * Toggle **Smart Mute**, **Native Language Auto-Disable**, **Shorts**, and **Music** switches.
+   * Toggle **Smart Mute**, **Native Language Auto-Disable**, **Shorts**, **Embedded Players**, and **Music** switches.
    * Add channel names or `@handles` to the whitelist/blacklist.
+   * Use **Import** / **Export** under **`💾 Import & Export Settings`** (or **`📤 Export Settings`** / **`📥 Import Settings`** in the extension menu) to back up or restore your settings as JSON.
+   * Use **Reset Defaults** under **`🔄 Reset Settings`** if you want to restore the default configuration.
    * Click **Save & Apply** to reload with your new preferences.
 
 *(Your settings are saved permanently via `GM_getValue`, so future script updates will never overwrite your custom configuration!)*
